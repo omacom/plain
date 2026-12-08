@@ -31,6 +31,14 @@ int main(int argc, char *argv[]) {
     if (headless)
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
+    // Matches the window to plain.desktop. Set before QGuiApplication is
+    // constructed: Qt's QDesktopUnixServices sends
+    // org.freedesktop.host.portal.Registry.Register once when it is created if
+    // the desktop file name is already known; setting it afterwards makes both
+    // the queued retry and the portal service watcher fire Register on the same
+    // connection, and the portal rejects the second call with "Connection
+    // already associated with an application ID" on every launch.
+    QGuiApplication::setDesktopFileName("plain");
     QGuiApplication app(argc, argv);
     app.setApplicationName("plain");
     app.setApplicationVersion(PLAIN_VERSION);
@@ -53,9 +61,6 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    // Matches the window to plain.desktop, so the compositor (Wayland app_id)
-    // and the launcher pick up the installed icon.
-    app.setDesktopFileName("plain");
     app.setWindowIcon(QIcon::fromTheme("plain"));
 
     // Omarchy points fontconfig's monospace at the font picked in its menu,
