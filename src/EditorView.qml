@@ -59,6 +59,37 @@ Item {
         lastLine = editing.lineOf(area.positionAt(0, flick.contentY + flick.height))
     }
 
+    // A wider or narrower view rewraps the text, and Qt's TextArea then pulls
+    // the view to the cursor, to keep it visible. Scrolling with the wheel or
+    // trackpad leaves the cursor above the view, so the rewrap loses the place,
+    // and the side-scrolling layout resizes by a pixel on every focus change.
+    // The cursor did not move, so the line at the top is what stays.
+    property int topPosition: 0
+    property real topOffset: 0
+    property int cursorAt: -1
+    property bool rewrapped: false
+
+    // The cursor's rectangle is worked out before the view is pulled to it, so
+    // this still sees the view where the user left it.
+    function rememberTop() {
+        topPosition = area.positionAt(0, flick.contentY)
+        topOffset = flick.contentY - area.positionToRectangle(topPosition).y
+    }
+
+    function keepTopLine() {
+        if (!rewrapped)
+            return
+        rewrapped = false
+        const top = area.positionToRectangle(topPosition).y + topOffset
+        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, top))
+    }
+
+    // After the pull, and once the rewrap has settled.
+    onWidthChanged: {
+        if (rewrapped)
+            Qt.callLater(keepTopLine)
+    }
+
     FontMetrics {
         id: metrics
         font: area.font
@@ -167,6 +198,14 @@ Item {
                 height: area.cursorRectangle.height
                 color: win.tint(theme.foreground, 0.05)
                 visible: area.selectionStart === area.selectionEnd
+            }
+            // Same position means the text rewrapped around a cursor that did
+            // not move, which is the pull to undo; a moved cursor is Qt's to
+            // keep in view.
+            onCursorRectangleChanged: {
+                view.rewrapped = area.cursorPosition === view.cursorAt
+                view.cursorAt = area.cursorPosition
+                view.rememberTop()
             }
             onContentHeightChanged: view.updateVisibleLines()
             onWidthChanged: view.updateVisibleLines()
