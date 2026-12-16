@@ -82,11 +82,6 @@ bool TouchpadMomentum::eventFilter(QObject *watched, QEvent *event) {
         return false;
 
     const auto *wheel = static_cast<QWheelEvent *>(event);
-    if (wheel->modifiers() & Qt::ControlModifier) {
-        m_samples.clear();
-        return false;
-    }
-
     switch (wheel->phase()) {
     case Qt::ScrollBegin:
         m_samples.clear();
@@ -99,8 +94,7 @@ bool TouchpadMomentum::eventFilter(QObject *watched, QEvent *event) {
         const QPointF velocity = velocityAt(wheel->timestamp());
         m_samples.clear();
         // Let Flickable handle ScrollEnd so it releases its drag state.
-        if (m_target->property("interactive").toBool()
-            && qHypot(velocity.x(), velocity.y()) >= kMinFlickVelocity)
+        if (qHypot(velocity.x(), velocity.y()) >= kMinFlickVelocity)
             QMetaObject::invokeMethod(m_target, "flick", Q_ARG(qreal, velocity.x()), Q_ARG(qreal, velocity.y()));
         break;
     }
