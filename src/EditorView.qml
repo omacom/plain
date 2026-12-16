@@ -1,3 +1,4 @@
+import Plain 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
@@ -136,6 +137,10 @@ Item {
         // Shown whenever there's more to scroll to, not only while scrolling.
         ScrollBar.vertical: ThinScrollBar { ratio: flick.visibleArea.heightRatio }
         ScrollBar.horizontal: ThinScrollBar { ratio: flick.visibleArea.widthRatio }
+
+        // On Wayland the compositor sends pixel deltas through ScrollEnd without
+        // ScrollMomentum; coast from lift velocity using Flickable's own flick.
+        TouchpadMomentum { target: flick; content: area }
 
         TextArea.flickable: TextArea {
             id: area

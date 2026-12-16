@@ -12,6 +12,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QMap>
+#include <QPointingDevice>
 #include <QQmlComponent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -43,6 +44,7 @@
 #include "portalfilepicker.h"
 #include "highlighter.h"
 #include "theme.h"
+#include "touchpadmomentum.h"
 #include "translator.h"
 
 namespace {
@@ -311,7 +313,11 @@ class PlainTests : public QObject {
 
 private slots:
     // Before any QML loads, as Plain itself does.
-    void initTestCase() { QQuickStyle::setStyle("Material"); }
+    void initTestCase()
+    {
+        QQuickStyle::setStyle("Material");
+        qmlRegisterType<TouchpadMomentum>("Plain", 1, 0, "TouchpadMomentum");
+    }
 
     // Decoding.
 
@@ -1779,6 +1785,174 @@ private slots:
         plain.key(Qt::Key_PageUp);
         plain.key(Qt::Key_PageUp);
         QCOMPARE(area->property("cursorPosition").toInt(), 8);
+    }
+
+    // Touchpad scrolling coasts after ScrollEnd and releases the drag state.
+    void touchpadScrollCoastsOnScrollEnd()
+    {
+        PlainWindow plain;
+        QByteArray lines;
+        for (int i = 1; i <= 400; ++i)
+            lines += "line " + QByteArray::number(i) + " " + QByteArray(240, 'x') + "\n";
+        write(plain.path("root/long.conf"), lines);
+        QVERIFY(plain.load("root/long.conf", ""));
+
+        QObject *editor = plain.item("editorView");
+        auto *flick = qobject_cast<QQuickItem *>(plain.item("editorFlick"));
+        auto *area = qobject_cast<QQuickItem *>(editor->property("area").value<QObject *>());
+        QVERIFY(editor && flick && area);
+        QTRY_VERIFY(flick->property("contentHeight").toReal() > flick->height() * 2);
+
+        QPointingDevice pad(QStringLiteral("test-pad"), 1, QInputDevice::DeviceType::TouchPad,
+                            QPointingDevice::PointerType::Finger,
+                            QInputDevice::Capability::Position | QInputDevice::Capability::Scroll
+                                | QInputDevice::Capability::PixelScroll,
+                            2, 0);
+        const QPointF center = flick->mapToScene(QPointF(flick->width() / 2, flick->height() / 2));
+        auto sendWheel = [&](QPoint pixelDelta, QPoint angleDelta, Qt::ScrollPhase phase, quint64 ts) {
+            QWheelEvent ev(center, plain.window->mapToGlobal(center), pixelDelta, angleDelta,
+                           Qt::NoButton, Qt::NoModifier, phase, false, Qt::MouseEventSynthesizedBySystem, &pad);
+            ev.setTimestamp(ts);
+            QGuiApplication::sendEvent(plain.window, &ev);
+        };
+        auto swipe = [&](QPoint px, QPoint ang, quint64 t0, int updates = 3, quint64 liftGap = 8) {
+            sendWheel(px, ang, Qt::ScrollBegin, t0);
+            quint64 t = t0;
+            for (int i = 0; i < updates; ++i) {
+                t += 16;
+                sendWheel(px, ang, Qt::ScrollUpdate, t);
+            }
+            return t + liftGap;
+        };
+
+        // Vertical swipe down coasts after ScrollEnd, decelerates to rest,
+        // and updates the visible line range.
+        flick->setProperty("contentY", 0.0);
+        quint64 endTs = swipe(QPoint(0, -30), QPoint(0, -120), 100);
+        const qreal beforeDown = flick->property("contentY").toReal();
+        QVERIFY2(beforeDown >= 60.0, qPrintable(QString::number(beforeDown)));
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs);
+        QVERIFY(flick->property("flicking").toBool());
+        QTRY_VERIFY2(flick->property("contentY").toReal() > beforeDown + 80.0,
+                     qPrintable(QString("expected coast past %1, got %2")
+                                    .arg(beforeDown + 80.0)
+                                    .arg(flick->property("contentY").toReal())));
+        QVERIFY(editor->property("firstLine").toInt() > 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!flick->property("flicking").toBool(), 4000);
+        QTRY_VERIFY(!flick->property("moving").toBool() && !flick->property("dragging").toBool());
+
+        // Horizontal swipe respects wrap: no horizontal coast when wrapped,
+        // coasts horizontally when unwrapped and lines overflow.
+        QVERIFY(editor->property("wrap").toBool());
+        flick->setProperty("contentX", 0.0);
+        endTs = swipe(QPoint(-30, 0), QPoint(-120, 0), 500);
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs);
+        QVERIFY(!flick->property("flicking").toBool());
+        QCOMPARE(flick->property("contentX").toReal(), 0.0);
+
+        plain.key(Qt::Key_Z, Qt::AltModifier);
+        QTRY_VERIFY(!editor->property("wrap").toBool());
+        QTRY_VERIFY(flick->property("contentWidth").toReal() > flick->width() + 200.0);
+        flick->setProperty("contentX", 0.0);
+        endTs = swipe(QPoint(-30, 0), QPoint(-120, 0), 700);
+        const qreal beforeHoriz = flick->property("contentX").toReal();
+        QVERIFY2(beforeHoriz >= 60.0, qPrintable(QString::number(beforeHoriz)));
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs);
+        QVERIFY(flick->property("flicking").toBool());
+        QTRY_VERIFY(flick->property("contentX").toReal() > beforeHoriz + 80.0);
+        QMetaObject::invokeMethod(flick, "cancelFlick");
+        plain.key(Qt::Key_Z, Qt::AltModifier);
+        QTRY_VERIFY(editor->property("wrap").toBool());
+
+        // Pausing fingers before lifting does not coast.
+        flick->setProperty("contentY", 500.0);
+        endTs = swipe(QPoint(0, -30), QPoint(0, -120), 900, 3, 120);
+        const qreal beforePauseLift = flick->property("contentY").toReal();
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs);
+        QVERIFY(!flick->property("flicking").toBool());
+        QCOMPARE(flick->property("contentY").toReal(), beforePauseLift);
+
+        // Slow movement below flick threshold does not coast.
+        flick->setProperty("contentY", 500.0);
+        endTs = swipe(QPoint(0, -1), QPoint(0, -4), 1200, 3, 8);
+        const qreal beforeSlowLift = flick->property("contentY").toReal();
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs);
+        QVERIFY(!flick->property("flicking").toBool());
+        QCOMPARE(flick->property("contentY").toReal(), beforeSlowLift);
+
+        // Reversing direction right before lifting does not coast backward.
+        flick->setProperty("contentY", 500.0);
+        sendWheel(QPoint(0, -30), QPoint(0, -120), Qt::ScrollBegin, 1500);
+        sendWheel(QPoint(0, -30), QPoint(0, -120), Qt::ScrollUpdate, 1516);
+        sendWheel(QPoint(0, 10), QPoint(0, 40), Qt::ScrollUpdate, 1532);
+        const qreal beforeReverseLift = flick->property("contentY").toReal();
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, 1540);
+        QVERIFY(!flick->property("flicking").toBool());
+        QCOMPARE(flick->property("contentY").toReal(), beforeReverseLift);
+
+        // Native OS ScrollMomentum clears tracked velocity so it never double-coasts.
+        flick->setProperty("contentY", 500.0);
+        sendWheel(QPoint(0, -30), QPoint(0, -120), Qt::ScrollBegin, 1700);
+        sendWheel(QPoint(0, -30), QPoint(0, -120), Qt::ScrollUpdate, 1716);
+        sendWheel(QPoint(0, -30), QPoint(0, -120), Qt::ScrollUpdate, 1732);
+        sendWheel(QPoint(0, -15), QPoint(0, -60), Qt::ScrollMomentum, 1748);
+        const qreal afterNativeMomentum = flick->property("contentY").toReal();
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, 1764);
+        QVERIFY(!flick->property("flicking").toBool());
+        QCOMPARE(flick->property("contentY").toReal(), afterNativeMomentum);
+
+        // Touching the pad again (ScrollBegin) arrests an active coast immediately.
+        flick->setProperty("contentY", 500.0);
+        endTs = swipe(QPoint(0, -30), QPoint(0, -120), 2000);
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs);
+        QVERIFY(flick->property("flicking").toBool());
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollBegin, endTs + 20);
+        QVERIFY(!flick->property("flicking").toBool());
+        const qreal arrestedY = flick->property("contentY").toReal();
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs + 36);
+        QVERIFY(!flick->property("flicking").toBool());
+        QCOMPARE(flick->property("contentY").toReal(), arrestedY);
+
+        // Clicking in TextArea arrests an active coast and mouse drag selection works.
+        flick->setProperty("contentY", 500.0);
+        endTs = swipe(QPoint(0, -30), QPoint(0, -120), 2300);
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs);
+        QVERIFY(flick->property("flicking").toBool());
+        QTest::mousePress(plain.window, Qt::LeftButton, {}, center.toPoint());
+        QVERIFY(!flick->property("flicking").toBool());
+        QTest::mouseRelease(plain.window, Qt::LeftButton, {}, center.toPoint());
+
+        const QPoint dragStart = flick->mapToScene(QPointF(24, 40)).toPoint();
+        const QPoint dragEnd = flick->mapToScene(QPointF(160, 40)).toPoint();
+        QTest::mousePress(plain.window, Qt::LeftButton, {}, dragStart);
+        QMouseEvent dragMove(QEvent::MouseMove, dragEnd, plain.window->mapToGlobal(dragEnd),
+                             Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QGuiApplication::sendEvent(plain.window, &dragMove);
+        QTest::mouseRelease(plain.window, Qt::LeftButton, {}, dragEnd);
+        QVERIFY(area->property("selectionEnd").toInt() > area->property("selectionStart").toInt());
+
+        // StopAtBounds boundary behavior is preserved at top, bottom, and
+        // when coasting into an edge.
+        const qreal maxY = flick->property("contentHeight").toReal() - flick->height();
+        QVERIFY(maxY > 500.0);
+
+        flick->setProperty("contentY", 0.0);
+        endTs = swipe(QPoint(0, 30), QPoint(0, 120), 3300);
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs);
+        QVERIFY(!flick->property("flicking").toBool());
+        QCOMPARE(flick->property("contentY").toReal(), 0.0);
+
+        flick->setProperty("contentY", maxY);
+        endTs = swipe(QPoint(0, -30), QPoint(0, -120), 3500);
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs);
+        QVERIFY(!flick->property("flicking").toBool());
+        QVERIFY(qAbs(flick->property("contentY").toReal() - maxY) < 1.0);
+
+        flick->setProperty("contentY", 150.0);
+        endTs = swipe(QPoint(0, 30), QPoint(0, 120), 3700);
+        sendWheel(QPoint(0, 0), QPoint(0, 0), Qt::ScrollEnd, endTs);
+        QTRY_COMPARE(flick->property("contentY").toReal(), 0.0);
+        QTRY_VERIFY(!flick->property("flicking").toBool());
     }
 
     // A file too large to open, opened anyway, starts at its top: turning
