@@ -521,6 +521,34 @@ private slots:
         QCOMPARE(read(one), QByteArray("1\n"));
     }
 
+    // A new file in a folder reached through a link (a dotfiles checkout
+    // linked into ~/.config) saves again after the save that made it.
+    void savesANewFileTwiceThroughALinkedFolder()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath("dotfiles/hypr");
+        QVERIFY(QFile::link(dir.filePath("dotfiles/hypr"), dir.filePath("hypr")));
+        const QString path = dir.filePath("hypr/new.conf");
+
+        QTextDocument text;
+        Document doc;
+        doc.attachDocument(&text);
+        QVERIFY(doc.open(path));
+        append(&text, "a = 1\n");
+        QVERIFY(doc.save());
+        append(&text, "b = 2\n");
+        QVERIFY(doc.save());
+        QCOMPARE(doc.problem(), QString("None"));
+        QCOMPARE(read(dir.filePath("dotfiles/hypr/new.conf")), QByteArray("a = 1\nb = 2\n"));
+
+        // And a new file made there by Save As.
+        QVERIFY(doc.saveAsUrl(QUrl::fromLocalFile(dir.filePath("hypr/copy.conf"))));
+        append(&text, "c = 3\n");
+        QVERIFY(doc.save());
+        QCOMPARE(doc.problem(), QString("None"));
+        QCOMPARE(read(dir.filePath("dotfiles/hypr/copy.conf")), QByteArray("a = 1\nb = 2\nc = 3\n"));
+    }
+
     void neverSavesOverAnUnseenVersion()
     {
         QTemporaryDir dir;
@@ -1753,6 +1781,57 @@ private slots:
         QVERIFY(editor->property("firstLine").toInt() > 1);
     }
 
+    // Scrolled away from the cursor, a narrower window rewraps the text but
+    // keeps the line at the top, rather than jumping back to the cursor.
+    void rewrappingKeepsTheTopLineWhenScrolledAway()
+    {
+        PlainWindow plain;
+        QByteArray lines;
+        for (int i = 0; i < 300; ++i)
+            lines += "line " + QByteArray::number(i) + ' ' + QByteArray(70 + i * 7 % 60, 'x') + '\n';
+        write(plain.path("root/long.conf"), lines);
+        QVERIFY(plain.load("root/long.conf", ""));
+        QObject *editor = plain.item("editorView");
+        QObject *flick = plain.item("editorFlick");
+        flick->setProperty("contentY", 3000);
+        const int top = editor->property("firstLine").toInt();
+        QVERIFY(top > 20);
+        const qreal width = flick->property("width").toReal();
+        plain.window->setWidth(plain.window->width() - 6);
+        QTRY_VERIFY(flick->property("width").toReal() < width);
+        QTRY_COMPARE(editor->property("firstLine").toInt(), top);
+        plain.window->setWidth(560);
+        QTRY_VERIFY(flick->property("width").toReal() < 560);
+        QTRY_COMPARE(editor->property("firstLine").toInt(), top);
+    }
+
+    // A cursor in view stays in view as a narrower window wraps its line
+    // further down.
+    void rewrappingKeepsACursorInView()
+    {
+        PlainWindow plain;
+        QByteArray lines;
+        for (int i = 0; i < 300; ++i)
+            lines += "line " + QByteArray::number(i) + ' ' + QByteArray(70 + i * 7 % 60, 'x') + '\n';
+        write(plain.path("root/long.conf"), lines);
+        QVERIFY(plain.load("root/long.conf", ""));
+        auto *area = qobject_cast<QQuickItem *>(plain.item("editorView")->property("area").value<QObject *>());
+        QObject *flick = plain.item("editorFlick");
+        auto inView = [&] {
+            const QRectF cursor = area->property("cursorRectangle").toRectF();
+            const qreal top = flick->property("contentY").toReal();
+            return cursor.top() >= top && cursor.bottom() <= top + flick->property("height").toReal();
+        };
+        int position = 0;
+        QVERIFY(QMetaObject::invokeMethod(area, "positionAt", Q_RETURN_ARG(int, position), Q_ARG(qreal, 0), Q_ARG(qreal, flick->property("height").toReal() - 40)));
+        area->setProperty("cursorPosition", position);
+        QVERIFY(inView());
+        plain.window->setWidth(560);
+        QTRY_VERIFY(flick->property("width").toReal() < 560);
+        QTest::qWait(50);
+        QVERIFY(inView());
+    }
+
     // Paging keeps its column across a short line, and its place on screen.
     void pagingKeepsItsColumnAndPlace()
     {
@@ -1955,6 +2034,63 @@ private slots:
         QTRY_VERIFY(!flick->property("flicking").toBool());
     }
 
+    void shrinkingWindowKeepsCaretInView()
+    {
+        PlainWindow plain;
+        write(plain.path("root/long.conf"), QByteArray(200, '\n'));
+        QVERIFY(plain.load("root/long.conf", ""));
+        QObject *area = plain.item("editorView")->property("area").value<QObject *>();
+        QObject *flick = plain.item("editorFlick");
+        area->setProperty("cursorPosition", 150);
+        auto caretInView = [&] {
+            const QRectF cursor = area->property("cursorRectangle").toRectF();
+            const qreal top = flick->property("contentY").toReal();
+            return cursor.top() >= top && cursor.bottom() <= top + flick->property("height").toReal();
+        };
+        QTRY_VERIFY(caretInView());
+        plain.window->setHeight(320);
+        QTRY_VERIFY(flick->property("height").toReal() <= 320);
+        QTRY_VERIFY(caretInView());
+        QCOMPARE(area->property("cursorPosition").toInt(), 150);
+
+        plain.window->setHeight(720);
+        QTRY_VERIFY(flick->property("height").toReal() > 320);
+        flick->setProperty("contentY", 0);
+        QVERIFY(!caretInView());
+        plain.window->setHeight(320);
+        QTRY_VERIFY(flick->property("height").toReal() <= 320);
+        QCOMPARE(flick->property("contentY").toReal(), 0);
+    }
+
+    void narrowingWindowKeepsUnwrappedCaretInView()
+    {
+        PlainWindow plain;
+        write(plain.path("root/long.conf"), QByteArray(400, 'w'));
+        QVERIFY(plain.load("root/long.conf", ""));
+        plain.key(Qt::Key_Z, Qt::AltModifier);
+        QVERIFY(!plain.item("editorView")->property("wrap").toBool());
+        QObject *area = plain.item("editorView")->property("area").value<QObject *>();
+        QObject *flick = plain.item("editorFlick");
+        area->setProperty("cursorPosition", 200);
+        auto caretInView = [&] {
+            const QRectF cursor = area->property("cursorRectangle").toRectF();
+            const qreal left = flick->property("contentX").toReal();
+            return cursor.left() >= left && cursor.right() <= left + flick->property("width").toReal();
+        };
+        QTRY_VERIFY(caretInView());
+        plain.window->setWidth(500);
+        QTRY_VERIFY(flick->property("width").toReal() <= 500);
+        QTRY_VERIFY(caretInView());
+
+        plain.window->setWidth(900);
+        QTRY_VERIFY(flick->property("width").toReal() > 500);
+        flick->setProperty("contentX", 100);
+        QVERIFY(!caretInView());
+        plain.window->setWidth(500);
+        QTRY_VERIFY(flick->property("width").toReal() <= 500);
+        QCOMPARE(flick->property("contentX").toReal(), 100);
+    }
+
     // A file too large to open, opened anyway, starts at its top: turning
     // editable doesn't send the cursor to the end.
     void openingALargeFileAnywayStartsAtTheTop()
@@ -2109,6 +2245,32 @@ private slots:
         plain.key(Qt::Key_B, Qt::ControlModifier);
         QVERIFY(plain.window->property("sidebarVisible").toBool());
         QVERIFY(!plain.item("pickAFile")->property("visible").toBool());
+    }
+
+    // An untitled document with nothing in it has nothing to lose, even
+    // after typing and erasing, so opening a file asks nothing.
+    void anEmptyUntitledDocumentIsNotUnsaved()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("", "root"));
+        QTRY_VERIFY(plain.sidebar()->property("treeFocused").toBool());
+        plain.key(Qt::Key_B, Qt::ControlModifier);
+        QTRY_VERIFY(plain.editorFocused());
+        plain.type("x");
+        QVERIFY(plain.doc.modified());
+        plain.key(Qt::Key_Backspace);
+        QVERIFY(!plain.doc.modified());
+        // Undo brings the text back, and with it something to lose.
+        plain.key(Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(plain.doc.modified());
+        plain.key(Qt::Key_Backspace);
+        QVERIFY(!plain.doc.modified());
+        plain.key(Qt::Key_B, Qt::ControlModifier);
+        QTRY_VERIFY(plain.sidebar()->property("treeFocused").toBool());
+        plain.key(Qt::Key_A);
+        plain.key(Qt::Key_Return);
+        QTRY_COMPARE(plain.doc.path(), plain.path("root/a.conf"));
+        QVERIFY(!plain.item("unsaved")->property("opened").toBool());
     }
 
     void deleteAsksThenMovesToTheTrash()
