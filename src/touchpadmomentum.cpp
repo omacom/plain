@@ -7,7 +7,6 @@
 namespace {
 
 constexpr quint64 kVelocityWindowMs = 80;
-constexpr qsizetype kMaxSamples = 8;
 constexpr qreal kMinFlickVelocity = 120.0;
 
 } // namespace
@@ -38,17 +37,13 @@ void TouchpadMomentum::setContent(QQuickItem *content) {
 }
 
 void TouchpadMomentum::recordSample(quint64 timestamp, const QPointF &delta) {
-    if (!m_samples.isEmpty() && timestamp < m_samples.last().timestamp)
-        m_samples.clear();
-    if (m_samples.size() == kMaxSamples)
+    // Unsigned, so a timestamp that wrapped around drops the older samples too.
+    while (!m_samples.isEmpty() && timestamp - m_samples.first().timestamp > kVelocityWindowMs)
         m_samples.removeFirst();
     m_samples.append({timestamp, delta});
 }
 
 QPointF TouchpadMomentum::velocityAt(quint64 timestamp) const {
-    if (m_samples.isEmpty() || timestamp < m_samples.last().timestamp)
-        return {};
-
     QPointF total;
     QPointF lastDelta;
     quint64 first = timestamp;
