@@ -1899,13 +1899,15 @@ private slots:
         };
         auto flicking = [&] { return flick->property("flicking").toBool(); };
 
-        // A diagonal swipe glides on both axes.
+        // A diagonal swipe glides on both axes, and Flickable still sees the
+        // lift, so its drag state is released.
         flick->setProperty("contentX", 0.0);
         flick->setProperty("contentY", 0.0);
         swipe(QPoint(-30, -30), 100);
         const qreal liftX = flick->property("contentX").toReal();
         const qreal liftY = flick->property("contentY").toReal();
         QVERIFY(flicking());
+        QVERIFY(!flick->property("dragging").toBool());
         QTRY_VERIFY(flick->property("contentX").toReal() > liftX + 80.0
                     && flick->property("contentY").toReal() > liftY + 80.0);
 
