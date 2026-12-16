@@ -14,26 +14,11 @@ constexpr qreal kMinFlickVelocity = 120.0;
 TouchpadMomentum::TouchpadMomentum(QObject *parent) : QObject(parent) {}
 
 void TouchpadMomentum::setTarget(QQuickItem *target) {
-    if (m_target == target)
-        return;
-    if (m_target && m_target != m_content)
+    if (m_target)
         m_target->removeEventFilter(this);
-    m_samples.clear();
     m_target = target;
-    if (m_target && m_target != m_content)
+    if (m_target)
         m_target->installEventFilter(this);
-    emit targetChanged();
-}
-
-void TouchpadMomentum::setContent(QQuickItem *content) {
-    if (m_content == content)
-        return;
-    if (m_content && m_content != m_target)
-        m_content->removeEventFilter(this);
-    m_content = content;
-    if (m_content && m_content != m_target)
-        m_content->installEventFilter(this);
-    emit contentChanged();
 }
 
 void TouchpadMomentum::recordSample(quint64 timestamp, const QPointF &delta) {
@@ -66,14 +51,8 @@ QPointF TouchpadMomentum::velocityAt(quint64 timestamp) const {
     return total * (1000.0 / qMax<quint64>(16, timestamp - first));
 }
 
-bool TouchpadMomentum::eventFilter(QObject *watched, QEvent *event) {
-    if (event->type() == QEvent::MouseButtonPress) {
-        m_samples.clear();
-        // TextArea handles the press before Flickable can stop the motion.
-        if (watched == m_content && m_target && m_target->property("flicking").toBool())
-            QMetaObject::invokeMethod(m_target, "cancelFlick");
-    }
-    if (watched != m_target || event->type() != QEvent::Wheel)
+bool TouchpadMomentum::eventFilter(QObject *, QEvent *event) {
+    if (event->type() != QEvent::Wheel)
         return false;
 
     const auto *wheel = static_cast<QWheelEvent *>(event);

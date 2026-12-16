@@ -12,20 +12,13 @@
 // Qt::ScrollMomentum are left untouched.
 class TouchpadMomentum : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QQuickItem *target READ target WRITE setTarget NOTIFY targetChanged)
-    Q_PROPERTY(QQuickItem *content READ content WRITE setContent NOTIFY contentChanged)
+    Q_PROPERTY(QQuickItem *target READ target WRITE setTarget)
 
 public:
     explicit TouchpadMomentum(QObject *parent = nullptr);
 
     QQuickItem *target() const { return m_target; }
     void setTarget(QQuickItem *target);
-    QQuickItem *content() const { return m_content; }
-    void setContent(QQuickItem *content);
-
-signals:
-    void targetChanged();
-    void contentChanged();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -40,6 +33,5 @@ private:
     QPointF velocityAt(quint64 timestamp) const;
 
     QPointer<QQuickItem> m_target;
-    QPointer<QQuickItem> m_content;
     QVector<Sample> m_samples;
 };

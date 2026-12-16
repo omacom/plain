@@ -193,7 +193,7 @@ Item {
 
         // On Wayland the compositor sends pixel deltas through ScrollEnd without
         // ScrollMomentum; coast from lift velocity using Flickable's own flick.
-        TouchpadMomentum { target: flick; content: area }
+        TouchpadMomentum { target: flick }
 
         TextArea.flickable: TextArea {
             id: area
@@ -202,6 +202,8 @@ Item {
             // readOnly follows doc.editable through onFileChanged above.
             persistentSelection: true
             selectByMouse: true
+            // TextArea handles the press before Flickable can stop a glide.
+            onPressed: if (flick.flicking) flick.cancelFlick()
             font.family: "monospace"
             font.pixelSize: view.fontSize
             color: theme.foreground
