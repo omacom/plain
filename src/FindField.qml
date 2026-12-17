@@ -21,6 +21,7 @@ TextInput {
     verticalAlignment: TextInput.AlignVCenter
     clip: true
     selectByMouse: true
+    font.family: theme.fontFamily
     font.pixelSize: theme.textSize
     color: theme.foreground
     selectionColor: win.tint(theme.accent, 0.35)

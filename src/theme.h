@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QDateTime>
 #include <QFileSystemWatcher>
 #include <QHash>
 #include <QLocalSocket>
@@ -8,8 +9,8 @@
 #include <QProcess>
 #include <QTimer>
 
-// The Omarchy palette, Hyprland's rounding and the desktop's text size,
-// followed live. Syntax colors come from the palette, so it reads the whole
+// The Omarchy palette, Hyprland's rounding and the desktop's font and text
+// size, followed live. Syntax colors come from the palette, so it reads the whole
 // colors.toml rather than only the accent, and the Material style flips with
 // the theme's light or dark mode.
 class Theme : public QObject {
@@ -32,6 +33,8 @@ class Theme : public QObject {
     // The desktop's text size in px: what the display panel's Text size slider
     // sets (12px there is the terminals' 9pt).
     Q_PROPERTY(int textSize READ textSize NOTIFY changed)
+    // fontconfig's monospace, which `omarchy font set` points at.
+    Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY changed)
 
 public:
     // Tests pass their own hyprctl and Hyprland event socket.
@@ -55,6 +58,7 @@ public:
     bool light() const { return m_light; }
     int radius() const { return m_radius; }
     int textSize() const { return m_textSize; }
+    QString fontFamily() const { return m_fontFamily; }
 
     // `base-size` under `[font]` in a shell.toml, or 0 when it isn't set.
     static int readBaseSize(const QString &path);
@@ -75,6 +79,9 @@ private:
 
     QString m_directory;
     QString m_shellConfig;
+    QString m_fontConfig;
+    QDateTime m_fontConfigTime;
+    QString m_fontFamily = "monospace";
     QHash<QString, QColor> m_colors;
     int m_textSize = 12;
     bool m_light = false;
