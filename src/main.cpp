@@ -19,6 +19,7 @@
 #include "launcher.h"
 #include "portalfilepicker.h"
 #include "theme.h"
+#include "touchpadmomentum.h"
 #include "translator.h"
 
 static const char *Usage = "usage: plain [+LINE] [--] [FILE | FOLDER]\n";
@@ -68,6 +69,7 @@ int main(int argc, char *argv[]) {
     font.setStyleHint(QFont::Monospace);
     app.setFont(font);
     QQuickStyle::setStyle("Material");
+    qmlRegisterType<TouchpadMomentum>("Plain", 1, 0, "TouchpadMomentum");
 
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.
