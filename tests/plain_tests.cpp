@@ -32,6 +32,9 @@
 
 #include <sys/stat.h>
 #include <sys/types.h>
+#ifdef __linux__
+#include <sys/xattr.h>
+#endif
 #include <signal.h>
 #include <unistd.h>
 
@@ -739,6 +742,30 @@ private slots:
         struct stat st;
         QVERIFY(::stat(QFile::encodeName(path).constData(), &st) == 0);
         QCOMPARE(st.st_gid, other);
+    }
+
+    void savesAFileThatOnlyHasNtfsLinuxAttributes()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("from-linux.conf");
+        write(path, "a\n");
+        const QByteArray encoded = QFile::encodeName(path);
+#ifndef __linux__
+        QSKIP("ntfs3 Linux attributes are a Linux filesystem detail");
+#else
+        if (::setxattr(encoded.constData(), "user.$LXUID", "1000", 4, 0) != 0)
+            QSKIP("this filesystem does not store user xattrs");
+        ::setxattr(encoded.constData(), "user.$LXGID", "1000", 4, 0);
+        ::setxattr(encoded.constData(), "user.$LXMOD", "0644", 4, 0);
+#endif
+
+        QTextDocument text;
+        Document doc;
+        doc.attachDocument(&text);
+        QVERIFY(doc.open(path));
+        append(&text, "b\n");
+        QVERIFY(doc.save());
+        QCOMPARE(read(path), QByteArray("a\nb\n"));
     }
 
     void asksBeforeDroppingSpecialBits()

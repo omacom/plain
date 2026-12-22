@@ -659,9 +659,29 @@ QString Document::unsafeForRename(const QString &target) const {
         return tr("it belongs to the %1 group").arg(groupName(st.st_gid));
     if (st.st_mode & (S_ISUID | S_ISGID | S_ISVTX))
         return tr("it has special permission bits");
-    if (::listxattr(path.constData(), nullptr, 0) > 0)
+    if (hasForeignXattrs(path))
         return tr("it has extended attributes or ACLs");
     return {};
+}
+
+// ntfs3 stores the Linux owner, group and mode of every file it creates in
+// WSL-style attributes. Those are not a reason to refuse a rename: the new
+// inode gets the same ownership and mode from the filesystem itself.
+bool Document::hasForeignXattrs(const QByteArray &path) const {
+    const ssize_t size = ::listxattr(path.constData(), nullptr, 0);
+    if (size <= 0)
+        return false;
+    QByteArray names(size, Qt::Uninitialized);
+    if (::listxattr(path.constData(), names.data(), names.size()) != size)
+        return true;
+    for (const QByteArray &name : names.split('\0')) {
+        if (name.isEmpty())
+            continue;
+        if (name == "user.$LXUID" || name == "user.$LXGID" || name == "user.$LXMOD")
+            continue;
+        return true;
+    }
+    return false;
 }
 
 // Writes the editor's text to target and records it as the version on disk.
