@@ -60,6 +60,8 @@ Item {
             iconName: "lock"
             iconColor: footer.muted
             tooltip: qsTr("Saving this file needs administrator rights: use sudoedit")
+            // It only tells: there is nothing to press.
+            Accessible.role: Accessible.Graphic
         }
     }
 
