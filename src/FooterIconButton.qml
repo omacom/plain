@@ -6,6 +6,10 @@ import QtQuick.Controls
 Item {
     id: control
 
+    Accessible.role: Accessible.Button
+    Accessible.name: control.tooltip
+    Accessible.onPressAction: control.clicked()
+
     property string iconName
     property color iconColor: "#666666"
     property string tooltip
