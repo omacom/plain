@@ -53,15 +53,20 @@ Item {
             color: footer.muted
         }
 
-        FooterIconButton {
+        LineIcon {
             id: lock
+            objectName: "lock"
             visible: doc.locked
             opacity: 0.55
-            iconName: "lock"
-            iconColor: footer.muted
-            tooltip: qsTr("Saving this file needs administrator rights: use sudoedit")
-            // It only tells: there is nothing to press.
+            name: "lock"
+            color: footer.muted
             Accessible.role: Accessible.Graphic
+            Accessible.name: qsTr("Saving this file needs administrator rights: use sudoedit")
+            HoverHandler { id: lockHover; margin: 6 }
+            Tip {
+                visible: lockHover.hovered
+                text: lock.Accessible.name
+            }
         }
     }
 

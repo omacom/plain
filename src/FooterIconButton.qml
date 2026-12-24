@@ -8,7 +8,10 @@ Item {
 
     Accessible.role: Accessible.Button
     Accessible.name: control.tooltip
-    Accessible.onPressAction: control.clicked()
+    Accessible.onPressAction: {
+        if (control.visible && control.enabled && !win.modalOpen)
+            control.clicked()
+    }
 
     property string iconName
     property color iconColor: "#666666"

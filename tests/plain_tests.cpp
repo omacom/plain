@@ -1,3 +1,4 @@
+#include <QAccessible>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
@@ -2216,6 +2217,37 @@ private slots:
         QTRY_VERIFY(QFileInfo(plain.path("root/themes")).isDir());
         QTRY_COMPARE(plain.sidebar()->property("currentPath").toString(), plain.path("root/themes"));
         QTRY_VERIFY(plain.sidebar()->property("treeFocused").toBool());
+    }
+
+    void theLockHasNoAccessiblePress()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        auto *lock = QAccessible::queryAccessibleInterface(plain.item("lock"));
+        QVERIFY(lock);
+        QCOMPARE(lock->role(), QAccessible::Graphic);
+        auto *actions = lock->actionInterface();
+        QVERIFY(!actions || !actions->actionNames().contains(QAccessibleActionInterface::pressAction()));
+    }
+
+    void accessibleSaveWaitsForTheDialogToClose()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        plain.type("x");
+        QVERIFY(plain.doc.modified());
+        auto *save = QAccessible::queryAccessibleInterface(plain.item("saveButton"));
+        QVERIFY(save && save->actionInterface());
+
+        plain.key(Qt::Key_G, Qt::ControlModifier);
+        QTRY_VERIFY(plain.window->property("modalOpen").toBool());
+        save->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+        QVERIFY(plain.doc.modified());
+
+        plain.key(Qt::Key_Escape);
+        QTRY_VERIFY(!plain.window->property("modalOpen").toBool());
+        save->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+        QVERIFY(!plain.doc.modified());
     }
 
     void modalDialogsBlockWindowShortcuts()

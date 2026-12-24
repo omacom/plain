@@ -12,9 +12,9 @@ Item {
     Accessible.checked: checked
     Accessible.onPressAction: press()
 
-    // A press from a screen reader arrives even while the button is disabled.
+    // Accessible presses bypass the mouse hit test, even behind a modal dialog.
     function press() {
-        if (!enabled)
+        if (!enabled || !visible || win.modalOpen)
             return
         if (checkable)
             checked = !checked
