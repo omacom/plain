@@ -210,6 +210,22 @@ Item {
                 color: win.tint(theme.foreground, 0.05)
                 visible: area.selectionStart === area.selectionEnd
             }
+            // Text that can be selected with the mouse keeps a finger's drag
+            // to itself as well. Taking touches here leaves drags to the
+            // Flickable, which scrolls; a tap puts the cursor there.
+            MultiPointTouchArea {
+                anchors.fill: parent
+                mouseEnabled: false
+                maximumTouchPoints: 1
+                onReleased: function(points) {
+                    const point = points[0]
+                    if (Math.hypot(point.x - point.startX, point.y - point.startY) >= Qt.styleHints.startDragDistance)
+                        return
+                    area.forceActiveFocus()
+                    area.cursorPosition = area.positionAt(point.x, point.y)
+                    Qt.inputMethod.show()
+                }
+            }
             onCursorRectangleChanged: view.rememberPlace()
             onContentHeightChanged: view.updateVisibleLines()
             onWidthChanged: view.updateVisibleLines()

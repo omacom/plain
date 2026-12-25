@@ -1775,6 +1775,43 @@ private slots:
         QVERIFY(editor->property("firstLine").toInt() > 1);
     }
 
+    // A finger scrolls the text and leaves the cursor and selection alone;
+    // a tap puts the cursor under it.
+    void fingerScrollsTheText()
+    {
+        PlainWindow plain;
+        write(plain.path("root/long.conf"), QByteArray("some words\n").repeated(400));
+        QVERIFY(plain.load("root/long.conf", ""));
+        QObject *flick = plain.item("editorFlick");
+        QVERIFY(flick);
+        QObject *text = plain.item("editorView")->property("area").value<QObject *>();
+        QVERIFY(text);
+        auto *finger = QTest::createTouchDevice();
+        const QPoint from(plain.window->width() / 2, plain.window->height() * 3 / 4);
+        QTest::touchEvent(plain.window, finger).press(0, from, plain.window);
+        for (int y = 5; y <= 200; y += 5) {
+            QTest::qWait(5);
+            QTest::touchEvent(plain.window, finger).move(0, from - QPoint(0, y), plain.window);
+        }
+        const qreal dragged = flick->property("contentY").toReal();
+        QVERIFY2(dragged > 150, qPrintable(QString::number(dragged)));
+        QTest::touchEvent(plain.window, finger).release(0, from - QPoint(0, 200), plain.window);
+        QCOMPARE(text->property("cursorPosition").toInt(), 0);
+        QCOMPARE(text->property("selectedText").toString(), QString());
+        QTRY_VERIFY(!flick->property("moving").toBool());
+        const qreal rested = flick->property("contentY").toReal();
+        // Sideways there's nothing to scroll in wrapped text, but it's no tap.
+        QTest::touchEvent(plain.window, finger).press(0, from, plain.window);
+        for (int x = 5; x <= 100; x += 5)
+            QTest::touchEvent(plain.window, finger).move(0, from - QPoint(x, 0), plain.window);
+        QTest::touchEvent(plain.window, finger).release(0, from - QPoint(100, 0), plain.window);
+        QCOMPARE(text->property("cursorPosition").toInt(), 0);
+        QTest::touchEvent(plain.window, finger).press(0, from, plain.window);
+        QTest::touchEvent(plain.window, finger).release(0, from, plain.window);
+        QTRY_VERIFY(text->property("cursorPosition").toInt() > 0);
+        QCOMPARE(flick->property("contentY").toReal(), rested);
+    }
+
     // Scrolled away from the cursor, a narrower window rewraps the text but
     // keeps the line at the top, rather than jumping back to the cursor.
     void rewrappingKeepsTheTopLineWhenScrolledAway()
