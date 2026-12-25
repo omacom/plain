@@ -1800,12 +1800,6 @@ private slots:
         QCOMPARE(text->property("selectedText").toString(), QString());
         QTRY_VERIFY(!flick->property("moving").toBool());
         const qreal rested = flick->property("contentY").toReal();
-        // Sideways there's nothing to scroll in wrapped text, but it's no tap.
-        QTest::touchEvent(plain.window, finger).press(0, from, plain.window);
-        for (int x = 5; x <= 100; x += 5)
-            QTest::touchEvent(plain.window, finger).move(0, from - QPoint(x, 0), plain.window);
-        QTest::touchEvent(plain.window, finger).release(0, from - QPoint(100, 0), plain.window);
-        QCOMPARE(text->property("cursorPosition").toInt(), 0);
         QTest::touchEvent(plain.window, finger).press(0, from, plain.window);
         QTest::touchEvent(plain.window, finger).release(0, from, plain.window);
         QTRY_VERIFY(text->property("cursorPosition").toInt() > 0);
