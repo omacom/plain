@@ -1291,6 +1291,21 @@ private slots:
         QCOMPARE(read(dir.filePath("x.conf")), QByteArray("x\ny\n"));
     }
 
+    void aFileMovedAwayAndBackIsNoNews()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("x.conf"), away = dir.filePath("away.conf");
+        write(path, "x\n");
+        QTextDocument text;
+        Document doc;
+        doc.attachDocument(&text);
+        QVERIFY(doc.open(path));
+        QVERIFY(QFile::rename(path, away));
+        QTRY_COMPARE(doc.problem(), QString("DeletedOnDisk"));
+        QVERIFY(QFile::rename(away, path));
+        QTRY_COMPARE(doc.problem(), QString("None"));
+    }
+
     void followsAMovedFile()
     {
         QTemporaryDir dir;

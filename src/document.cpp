@@ -760,8 +760,12 @@ void Document::diskChanged() {
     }
     const QString target = currentTarget();
     const QByteArray now = stamp(target);
-    if (target == m_target && now == m_diskStamp)
+    if (target == m_target && now == m_diskStamp) {
+        // Moved away and back again, it's the version seen, as if nothing happened.
+        if (m_problem == Problem::DeletedOnDisk || m_problem == Problem::ChangedOnDisk)
+            setProblem(Problem::None);
         return;
+    }
     if (now.isEmpty()) {
         if (!m_diskHash.isEmpty())
             setProblem(Problem::DeletedOnDisk, displayPath());
