@@ -757,7 +757,6 @@ private slots:
             QSKIP("this filesystem does not store user xattrs");
         ::setxattr(encoded.constData(), "user.$LXGID", "1000", 4, 0);
         ::setxattr(encoded.constData(), "user.$LXMOD", "0644", 4, 0);
-#endif
 
         QTextDocument text;
         Document doc;
@@ -766,6 +765,20 @@ private slots:
         append(&text, "b\n");
         QVERIFY(doc.save());
         QCOMPARE(read(path), QByteArray("a\nb\n"));
+
+        // Unrelated attributes still force an in-place save, and that save
+        // must keep them.
+        QVERIFY(::setxattr(encoded.constData(), "user.other", "keep", 4, 0) == 0);
+        QVERIFY(doc.open(path));
+        append(&text, "c\n");
+        QVERIFY(!doc.save());
+        QCOMPARE(doc.problem(), QString("NeedsInPlace"));
+        QVERIFY(doc.overwriteInPlace());
+        QCOMPARE(read(path), QByteArray("a\nb\nc\n"));
+        char value[8] = {};
+        QCOMPARE(::getxattr(encoded.constData(), "user.other", value, sizeof(value)), ssize_t(4));
+        QCOMPARE(QByteArray(value, 4), QByteArray("keep"));
+#endif
     }
 
     void asksBeforeDroppingSpecialBits()
