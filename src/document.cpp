@@ -97,11 +97,16 @@ static QString canonicalBefore(const QString &from) {
     return folder.isEmpty() ? QString() : QDir::cleanPath(folder + "/" + info.fileName());
 }
 
-// A file that isn't there yet, through any links in its folder: the path
-// canonicalFilePath() gives once a save has made it.
-static QString canonicalNew(const QString &path) {
-    const QString canonical = canonicalBefore(path);
-    return canonical.isEmpty() ? path : canonical;
+// Where a save to `path` goes: the file through any links, or for a new
+// file (a dangling link's too) the path canonicalFilePath() gives once a
+// save has made it.
+static QString targetOf(const QString &path) {
+    const QFileInfo info(path);
+    if (info.exists())
+        return info.canonicalFilePath();
+    const QString target = info.isSymLink() ? info.symLinkTarget() : path;
+    const QString canonical = canonicalBefore(target);
+    return canonical.isEmpty() ? target : canonical;
 }
 
 Document::Document(QObject *parent) : QObject(parent) {
@@ -531,10 +536,7 @@ void Document::acknowledgeDisk() {
 
 // Where a save would go right now: the link's current target, or the path.
 QString Document::currentTarget() const {
-    const QFileInfo info(m_path);
-    if (info.exists())
-        return info.canonicalFilePath();
-    return canonicalNew(info.isSymLink() ? info.symLinkTarget() : m_path);
+    return targetOf(m_path);
 }
 
 bool Document::save() {
@@ -622,9 +624,8 @@ bool Document::saveAsUrl(const QUrl &url) {
     if (!url.isLocalFile() || !m_document || (!m_editable && !m_locked))
         return false;
     const QString path = cleanPath(url.toLocalFile());
-    const QFileInfo info(path);
-    const QString target = info.exists() ? info.canonicalFilePath() : canonicalNew(info.isSymLink() ? info.symLinkTarget() : path);
-    const bool inPlace = info.exists() && !unsafeForRename(target).isEmpty();
+    const QString target = targetOf(path);
+    const bool inPlace = QFileInfo::exists(path) && !unsafeForRename(target).isEmpty();
     if (!write(target, inPlace, shortenHome(path)))
         return false;
     m_path = path;

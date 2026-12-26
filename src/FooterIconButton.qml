@@ -6,6 +6,13 @@ import QtQuick.Controls
 Item {
     id: control
 
+    Accessible.role: Accessible.Button
+    Accessible.name: control.tooltip
+    Accessible.onPressAction: {
+        if (control.visible && control.enabled && !win.modalOpen)
+            control.clicked()
+    }
+
     property string iconName
     property color iconColor: "#666666"
     property string tooltip

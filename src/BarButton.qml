@@ -6,6 +6,21 @@ import QtQuick.Controls
 Item {
     id: button
 
+    Accessible.role: Accessible.Button
+    Accessible.name: button.tooltip.length > 0 ? button.tooltip : button.text
+    Accessible.checkable: checkable
+    Accessible.checked: checked
+    Accessible.onPressAction: press()
+
+    // Accessible presses bypass the mouse hit test, even behind a modal dialog.
+    function press() {
+        if (!enabled || !visible || win.modalOpen)
+            return
+        if (checkable)
+            checked = !checked
+        clicked()
+    }
+
     property string text
     property string tooltip
     property bool checkable: false
@@ -34,6 +49,7 @@ Item {
         id: label
         anchors.centerIn: parent
         text: button.text
+        font.family: theme.fontFamily
         font.pixelSize: theme.textSize
         color: button.checked ? theme.brightForeground : theme.foreground
     }
@@ -43,10 +59,6 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: {
-            if (button.checkable)
-                button.checked = !button.checked
-            button.clicked()
-        }
+        onClicked: button.press()
     }
 }

@@ -60,36 +60,40 @@ Item {
         lastLine = editing.lineOf(area.positionAt(0, flick.contentY + flick.height))
     }
 
-    // A wider or narrower view rewraps the text, and Qt's TextArea then pulls
-    // the view to the cursor, to keep it visible. Scrolling with the wheel or
-    // trackpad leaves the cursor out of view, so the rewrap loses the place,
-    // and the side-scrolling layout resizes by a pixel on every focus change.
-    // A cursor that did not move and was out of view keeps the line at the top.
+    // On a resize or a new font, a caret that was in view stays in view,
+    // scrolled to as little as it takes, and a view scrolled away from it
+    // keeps its top line. By the time either is reported, the text has been
+    // laid out again and Qt has pulled the view to the caret, so the place is
+    // remembered as it changes, and only at the size and font it was last kept at.
     property int topPosition: 0
     property real topOffset: 0
-    property int cursorAt: -1
-    property rect cursorWas
-    property real wrapWidth: 0
-    property bool rewrapped: false
+    property bool caretInWidth: true
+    property bool caretInHeight: true
+    property size placeSize
+    property font placeFont
 
-    // Kept as the view scrolls, so it is the line the user saw: by the time a
-    // rewrap is noticed, the text is already laid out at the new width.
-    function rememberTop() {
-        if (rewrapped)
+    function rememberPlace() {
+        if (flick.width !== placeSize.width || flick.height !== placeSize.height || area.font !== placeFont)
             return
+        const caret = area.cursorRectangle
         topPosition = area.positionAt(0, flick.contentY)
         topOffset = flick.contentY - area.positionToRectangle(topPosition).y
+        caretInWidth = caret.x >= flick.contentX && caret.x + caret.width <= flick.contentX + flick.width
+        caretInHeight = caret.y >= flick.contentY && caret.y + caret.height <= flick.contentY + flick.height
     }
 
-    function keepTopLine() {
-        rewrapped = false
-        const top = area.positionToRectangle(topPosition).y + topOffset
-        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, top))
-    }
-
-    Connections {
-        target: flick
-        function onContentYChanged() { view.rememberTop() }
+    // Scrolls only when the place moved, so a resize doesn't stop a flick.
+    function keepPlace() {
+        const caret = area.cursorRectangle
+        if (caretInWidth && caret.x + caret.width > flick.contentX + flick.width)
+            flick.contentX = Math.min(flick.contentWidth - flick.width, caret.x + caret.width + area.rightPadding - flick.width)
+        if (caretInHeight && caret.y + caret.height > flick.contentY + flick.height)
+            flick.contentY = Math.min(flick.contentHeight - flick.height, caret.y + caret.height + area.bottomPadding - flick.height)
+        else if (!caretInHeight && area.positionAt(0, flick.contentY) !== topPosition)
+            flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, area.positionToRectangle(topPosition).y + topOffset))
+        placeSize = Qt.size(flick.width, flick.height)
+        placeFont = area.font
+        rememberPlace()
     }
 
     FontMetrics {
@@ -163,28 +167,15 @@ Item {
         // wrap was turned off and on again, so it never wrapped again.
         contentWidth: view.wrap ? width : area.implicitWidth
         contentHeight: area.implicitHeight
-        onContentYChanged: view.updateVisibleLines()
-        // A smaller tile can clip the caret without moving it in the document.
-        // Scroll just enough to reveal it if it was visible before the resize.
-        property real previousHeight: 0
-        property real previousWidth: 0
-        function clipsCaret(start, end, offset, oldSize, size) {
-            return start >= offset && end <= offset + oldSize && end > offset + size
-        }
-        onWidthChanged: {
-            const cursor = area.cursorRectangle
-            const right = cursor.x + cursor.width
-            if (!view.wrap && clipsCaret(cursor.x, right, contentX, previousWidth, width))
-                contentX = Math.min(contentWidth - width, right + area.rightPadding - width)
-            previousWidth = width
-        }
-        onHeightChanged: {
-            const cursor = area.cursorRectangle
-            const bottom = cursor.y + cursor.height
-            if (clipsCaret(cursor.y, bottom, contentY, previousHeight, height))
-                contentY = Math.min(contentHeight - height, bottom + area.bottomPadding - height)
-            previousHeight = height
+        onContentYChanged: {
             view.updateVisibleLines()
+            view.rememberPlace()
+        }
+        onContentXChanged: view.rememberPlace()
+        onWidthChanged: view.keepPlace()
+        onHeightChanged: {
+            view.updateVisibleLines()
+            view.keepPlace()
         }
 
         // Shown whenever there's more to scroll to, not only while scrolling.
@@ -204,7 +195,7 @@ Item {
             selectByMouse: true
             // TextArea handles the press before Flickable can stop a glide.
             onPressed: if (flick.flicking) flick.cancelFlick()
-            font.family: "monospace"
+            font.family: theme.fontFamily
             font.pixelSize: view.fontSize
             color: theme.foreground
             selectionColor: win.tint(theme.accent, 0.35)
@@ -228,21 +219,8 @@ Item {
                 color: win.tint(theme.foreground, 0.05)
                 visible: area.selectionStart === area.selectionEnd
             }
-            // Runs before Qt pulls the view to the cursor. A new width around a
-            // cursor that did not move is a rewrap; undone only when the cursor
-            // was out of view, since one in view is Qt's to keep there.
-            onCursorRectangleChanged: {
-                const was = view.cursorWas
-                const inView = was.y >= flick.contentY && was.y + was.height <= flick.contentY + flick.height
-                if (!view.rewrapped && !inView && area.cursorPosition === view.cursorAt && flick.width !== view.wrapWidth) {
-                    view.rewrapped = true
-                    Qt.callLater(view.keepTopLine)
-                }
-                view.cursorAt = area.cursorPosition
-                view.cursorWas = area.cursorRectangle
-                view.wrapWidth = flick.width
-                view.rememberTop()
-            }
+            onCursorRectangleChanged: view.rememberPlace()
+            onFontChanged: view.keepPlace()
             onContentHeightChanged: view.updateVisibleLines()
             onWidthChanged: view.updateVisibleLines()
 

@@ -13,7 +13,8 @@ ApplicationWindow {
     visible: true
     title: (doc.modified ? "● " : "") + doc.fileName + " — " + qsTr("Text Editor")
     color: theme.background
-    // The chrome (banner, dialogs, labels) at the desktop's text size too.
+    // The chrome (banner, dialogs, labels) in the desktop's font and text size too.
+    font.family: theme.fontFamily
     font.pixelSize: theme.textSize
 
     Material.theme: theme.light ? Material.Light : Material.Dark
