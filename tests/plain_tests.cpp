@@ -1,5 +1,7 @@
 #include <QAccessible>
 #include <QDir>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
@@ -1827,6 +1829,67 @@ private slots:
         QVERIFY(inView());
     }
 
+    // Every text in the window and its popups takes the new font, the find
+    // bar's too, though it sets no font of its own.
+    void everyTextFollowsAFontChange()
+    {
+        const QString other = otherFamily();
+        if (other.isEmpty())
+            QSKIP("needs a second font family installed");
+        PlainWindow plain;
+        QVERIFY(plain.load("root/a.conf", ""));
+        setFont(plain.path("config"), other);
+        QTRY_COMPARE(plain.theme.fontFamily(), other);
+
+        QStringList stale;
+        QList<QObject *> queue{plain.window->contentItem(), plain.window->property("overlay").value<QObject *>()};
+        QSet<QObject *> seen;
+        while (!queue.isEmpty()) {
+            QObject *object = queue.takeFirst();
+            if (!object || seen.contains(object))
+                continue;
+            seen.insert(object);
+            queue << object->children();
+            if (auto *item = qobject_cast<QQuickItem *>(object))
+                for (QQuickItem *child : item->childItems())
+                    queue << child;
+            // But the banner's clipboard, a TextEdit never shown.
+            if (object->inherits("QQuickTextEdit") && !object->property("visible").toBool())
+                continue;
+            const QVariant font = object->property("font");
+            if (font.isValid() && font.value<QFont>().family() != other)
+                stale << QString("%1 \"%2\"").arg(object->metaObject()->className(), object->property("text").toString());
+        }
+        QVERIFY2(stale.isEmpty(), qPrintable(stale.join(", ")));
+        QVERIFY(seen.size() > 100);
+    }
+
+    // `omarchy font set` rewraps the text in the new font: scrolled away
+    // from the cursor, the view keeps its top line.
+    void aFontChangeKeepsTheEditorsPlace()
+    {
+        const QString other = otherFamily();
+        if (other.isEmpty())
+            QSKIP("needs a second font family installed");
+        PlainWindow plain;
+        QByteArray lines;
+        for (int i = 0; i < 300; ++i)
+            lines += "line " + QByteArray::number(i) + ' ' + QByteArray(70 + i * 7 % 60, 'x') + '\n';
+        write(plain.path("root/long.conf"), lines);
+        QVERIFY(plain.load("root/long.conf", ""));
+        QObject *editor = plain.item("editorView");
+        auto *area = qobject_cast<QQuickItem *>(editor->property("area").value<QObject *>());
+        QObject *flick = plain.item("editorFlick");
+        flick->setProperty("contentY", 3000);
+        const int top = editor->property("firstLine").toInt();
+        QVERIFY(top > 20);
+
+        setFont(plain.path("config"), other);
+        QTRY_COMPARE(area->property("font").value<QFont>().family(), other);
+        QTest::qWait(50);
+        QCOMPARE(editor->property("firstLine").toInt(), top);
+    }
+
     // A file opened at a line stays at that line when the window then
     // takes its tiled size, which rewraps the text.
     void openingAtALineSurvivesTheFirstResize()
@@ -2783,6 +2846,24 @@ private slots:
         QTRY_COMPARE(theme.textSize(), 13);
     }
 
+    // `omarchy font set` points fontconfig's monospace at another family,
+    // the first time creating ~/.config/fontconfig as it goes: the theme
+    // follows without a restart.
+    void themeFollowsAFirstFontSet()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath("home/.config");
+        QDir(dir.path()).mkpath("state");
+        EnvGuard config("XDG_CONFIG_HOME", dir.filePath("home/.config"));
+        const QString other = otherFamily();
+        if (other.isEmpty())
+            QSKIP("needs a second font family installed");
+        Theme theme(dir.filePath("state"));
+        QCOMPARE(theme.fontFamily(), QString("monospace"));
+        setFont(dir.filePath("home/.config"), other);
+        QTRY_COMPARE(theme.fontFamily(), other);
+    }
+
     void translatorFallsBackToEnglish()
     {
         QTemporaryDir dir;
@@ -2938,11 +3019,26 @@ private:
         QVERIFY(::rename(QFile::encodeName(path + ".tmp").constData(), QFile::encodeName(path).constData()) == 0);
     }
 
+    // An environment variable set for the life of a test.
+    struct EnvGuard {
+        const char *name;
+        QByteArray old = qgetenv(name);
+        EnvGuard(const char *name, const QString &value) : name(name) { qputenv(name, QFile::encodeName(value)); }
+        ~EnvGuard()
+        {
+            if (old.isNull())
+                qunsetenv(name);
+            else
+                qputenv(name, old);
+        }
+    };
+
     // Main.qml as main.cpp loads it, over a folder with a.conf and b.conf
-    // in root/, with settings and the trash kept in the temporary folder.
+    // in root/, with settings, fonts.conf and the trash kept in the temporary
+    // folder: the theme finds fonts.conf through XDG_CONFIG_HOME.
     struct PlainWindow {
         QTemporaryDir dir;
-        QByteArray config = qgetenv("XDG_CONFIG_HOME"), data = qgetenv("XDG_DATA_HOME");
+        EnvGuard config{"XDG_CONFIG_HOME", path("config")}, data{"XDG_DATA_HOME", path("data")};
         Theme theme{dir.path()};
         Document doc;
         Editing editing{&doc};
@@ -2959,23 +3055,9 @@ private:
             QDir(dir.path()).mkpath("data");
             write(path("root/a.conf"), "a\n");
             write(path("root/b.conf"), "b\n");
-            qputenv("XDG_CONFIG_HOME", QFile::encodeName(path("config")));
-            qputenv("XDG_DATA_HOME", QFile::encodeName(path("data")));
             doc.setTheme(&theme);
         }
-        ~PlainWindow()
-        {
-            delete window;
-            restore("XDG_CONFIG_HOME", config);
-            restore("XDG_DATA_HOME", data);
-        }
-        static void restore(const char *name, const QByteArray &value)
-        {
-            if (value.isNull())
-                qunsetenv(name);
-            else
-                qputenv(name, value);
-        }
+        ~PlainWindow() { delete window; }
 
         QString path(const QString &relative) const { return QDir::cleanPath(dir.filePath(relative)); }
 
@@ -3037,6 +3119,29 @@ private:
                 QTest::keyClick(window, *c);
         }
     };
+
+    // An installed family other than the one fontconfig's monospace names
+    // now, or nothing: Qt lists its generic names even with no fonts at all.
+    static QString otherFamily()
+    {
+        const QString current = QFontInfo(QFont("monospace")).family();
+        for (const QString &family : QFontDatabase::families())
+            if (family != current && !family.contains('[') && !QFontDatabase::isPrivateFamily(family)
+                && QFontInfo(QFont(family)).family() == family)
+                return family;
+        return {};
+    }
+
+    // fonts.conf as `omarchy font set` writes it, creating its folder.
+    static void setFont(const QString &configHome, const QString &family)
+    {
+        QDir(configHome).mkpath("fontconfig");
+        write(configHome + "/fontconfig/fonts.conf",
+              "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n<fontconfig>\n"
+              "  <match target=\"pattern\">\n    <test name=\"family\" qual=\"any\"><string>monospace</string></test>\n"
+              "    <edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>"
+                  + family.toHtmlEscaped().toUtf8() + "</string></edit>\n  </match>\n</fontconfig>\n");
+    }
 
     static QStringList names(const FileTree &tree)
     {

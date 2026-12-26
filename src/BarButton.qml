@@ -49,6 +49,7 @@ Item {
         id: label
         anchors.centerIn: parent
         text: button.text
+        font.family: theme.fontFamily
         font.pixelSize: theme.textSize
         color: button.checked ? theme.brightForeground : theme.foreground
     }

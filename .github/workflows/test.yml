@@ -31,6 +31,10 @@ jobs:
           deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")
           pacman -S --noconfirm --needed base-devel cmake dbus "${deps[@]%%[<>=]*}"
 
+      - name: Install fonts for the font tests
+        # They switch between two families, which a desktop has and the container doesn't.
+        run: pacman -S --noconfirm --needed ttf-liberation
+
       - name: Set up a user and a locale like a desktop's
         # Root can read any file, so tests about unreadable ones need an ordinary user, with a second group for tests that change a file's group; and the container generates no locale.
         run: |

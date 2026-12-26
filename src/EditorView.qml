@@ -59,19 +59,20 @@ Item {
         lastLine = editing.lineOf(area.positionAt(0, flick.contentY + flick.height))
     }
 
-    // On a resize, a caret that was in view stays in view, scrolled to as
-    // little as it takes, and a view scrolled away from it keeps its top
-    // line. By the time the Flickable reports a new size, the text has been
+    // On a resize or a new font, a caret that was in view stays in view,
+    // scrolled to as little as it takes, and a view scrolled away from it
+    // keeps its top line. By the time either is reported, the text has been
     // laid out again and Qt has pulled the view to the caret, so the place is
-    // remembered as it changes, and only at the size it was last kept at.
+    // remembered as it changes, and only at the size and font it was last kept at.
     property int topPosition: 0
     property real topOffset: 0
     property bool caretInWidth: true
     property bool caretInHeight: true
     property size placeSize
+    property font placeFont
 
     function rememberPlace() {
-        if (flick.width !== placeSize.width || flick.height !== placeSize.height)
+        if (flick.width !== placeSize.width || flick.height !== placeSize.height || area.font !== placeFont)
             return
         const caret = area.cursorRectangle
         topPosition = area.positionAt(0, flick.contentY)
@@ -90,6 +91,7 @@ Item {
         else if (!caretInHeight && area.positionAt(0, flick.contentY) !== topPosition)
             flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, area.positionToRectangle(topPosition).y + topOffset))
         placeSize = Qt.size(flick.width, flick.height)
+        placeFont = area.font
         rememberPlace()
     }
 
@@ -186,7 +188,7 @@ Item {
             // readOnly follows doc.editable through onFileChanged above.
             persistentSelection: true
             selectByMouse: true
-            font.family: "monospace"
+            font.family: theme.fontFamily
             font.pixelSize: view.fontSize
             color: theme.foreground
             selectionColor: win.tint(theme.accent, 0.35)
@@ -211,6 +213,7 @@ Item {
                 visible: area.selectionStart === area.selectionEnd
             }
             onCursorRectangleChanged: view.rememberPlace()
+            onFontChanged: view.keepPlace()
             onContentHeightChanged: view.updateVisibleLines()
             onWidthChanged: view.updateVisibleLines()
 

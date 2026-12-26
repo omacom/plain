@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <cmath>
+#include <fontconfig/fontconfig.h>
 
 namespace {
 
@@ -38,6 +39,30 @@ double luminance(const QColor &c) {
     return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
 }
 
+// The family fontconfig's monospace names now, from its configuration loaded
+// afresh: the one Qt read at launch predates any `omarchy font set` since.
+QString monospaceFamily() {
+    QString family = "monospace";
+    FcConfig *config = FcInitLoadConfigAndFonts();
+    FcPattern *pattern = FcNameParse(reinterpret_cast<const FcChar8 *>("monospace"));
+    if (config && pattern) {
+        FcConfigSubstitute(config, pattern, FcMatchPattern);
+        FcDefaultSubstitute(pattern);
+        FcResult result;
+        if (FcPattern *match = FcFontMatch(config, pattern, &result)) {
+            FcChar8 *name = nullptr;
+            if (FcPatternGetString(match, FC_FAMILY, 0, &name) == FcResultMatch && name)
+                family = QString::fromUtf8(reinterpret_cast<const char *>(name));
+            FcPatternDestroy(match);
+        }
+    }
+    if (pattern)
+        FcPatternDestroy(pattern);
+    if (config)
+        FcConfigDestroy(config);
+    return family;
+}
+
 } // namespace
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
@@ -46,7 +71,10 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
       // `omarchy display text size` writes the user's override here; tests
       // keep theirs beside the theme directory.
       m_shellConfig(directory.isEmpty() ? QDir::homePath() + "/.config/omarchy/shell.toml"
-                                        : directory + "/shell.toml") {
+                                        : directory + "/shell.toml"),
+      // `omarchy font set` writes it, where fontconfig reads it.
+      m_fontConfig(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/fontconfig/fonts.conf"),
+      m_fontConfigTime(QFileInfo(m_fontConfig).lastModified()) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -193,12 +221,16 @@ void Theme::reload() {
     // A theme switch replaces symlinks and files, so watch the parents too and
     // re-arm after every change. Watching the nearest existing ancestor means
     // installing Omarchy later works without restarting the app.
-    QString ancestor = m_directory;
-    while (!QFileInfo::exists(ancestor) && ancestor != "/")
-        ancestor = QFileInfo(ancestor).absolutePath();
+    const auto nearest = [](QString path) {
+        while (!QFileInfo::exists(path) && path != "/")
+            path = QFileInfo(path).absolutePath();
+        return path;
+    };
+    const QString ancestor = nearest(m_directory);
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
                            m_directory + "/theme", m_directory + "/theme/colors.toml",
-                           QFileInfo(m_shellConfig).absolutePath(), m_shellConfig};
+                           QFileInfo(m_shellConfig).absolutePath(), m_shellConfig,
+                           nearest(QFileInfo(m_fontConfig).absolutePath()), m_fontConfig};
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
@@ -212,11 +244,18 @@ void Theme::reload() {
     if (textSize <= 0)
         textSize = 12;
 
+    // Qt's own fontconfig, read at launch, resolves monospace until fonts.conf changes.
+    const QDateTime fontConfigTime = QFileInfo(m_fontConfig).lastModified();
+    const QString fontFamily = fontConfigTime == m_fontConfigTime ? m_fontFamily : monospaceFamily();
+    m_fontConfigTime = fontConfigTime;
+
     const Palette palette = readPalette(m_directory + "/theme/colors.toml");
-    if (palette.colors != m_colors || palette.light != m_light || textSize != m_textSize) {
+    if (palette.colors != m_colors || palette.light != m_light || textSize != m_textSize
+        || fontFamily != m_fontFamily) {
         m_colors = palette.colors;
         m_light = palette.light;
         m_textSize = textSize;
+        m_fontFamily = fontFamily;
         emit changed();
     }
 }

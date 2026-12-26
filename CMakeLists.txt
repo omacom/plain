@@ -10,6 +10,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 DBus Network Test)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -18,7 +20,7 @@ list(REMOVE_ITEM plain_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
 add_library(plain_core STATIC ${plain_sources})
 target_include_directories(plain_core PUBLIC src)
 target_link_libraries(plain_core PUBLIC
-  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Network)
+  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Network PkgConfig::FONTCONFIG)
 target_compile_options(plain_core PUBLIC -Wall -Wextra)
 
 # The version comes from the release, never from the code: a tag's tarball
