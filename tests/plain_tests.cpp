@@ -2092,6 +2092,24 @@ private slots:
         QCOMPARE(area->property("selectionStart").toInt(), 0);
     }
 
+    // Ctrl+F searches for the selected text, unless it goes over more than
+    // one line: then the last search stays.
+    void ctrlFTakesASelectionWithinALine()
+    {
+        PlainWindow plain;
+        write(plain.path("root/m.conf"), "one\ntwo\n");
+        QVERIFY(plain.load("root/m.conf", ""));
+        auto *area = qobject_cast<QQuickItem *>(plain.item("editorView")->property("area").value<QObject *>());
+        QMetaObject::invokeMethod(area, "select", Q_ARG(int, 4), Q_ARG(int, 7));
+        plain.key(Qt::Key_F, Qt::ControlModifier);
+        QCOMPARE(plain.window->activeFocusItem()->property("text").toString(), QString("two"));
+        plain.key(Qt::Key_Escape);
+        QTRY_VERIFY(plain.editorFocused());
+        plain.key(Qt::Key_A, Qt::ControlModifier);
+        plain.key(Qt::Key_F, Qt::ControlModifier);
+        QCOMPARE(plain.window->activeFocusItem()->property("text").toString(), QString("two"));
+    }
+
     // A change in a shown folder, like saving the open file, keeps the
     // files where they were scrolled to.
     void savingKeepsTheFilesScrolled()
