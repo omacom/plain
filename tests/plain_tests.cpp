@@ -2500,6 +2500,9 @@ private slots:
                  QString("..kkkk......ccc\n..xx..xxxx"));
         QCOMPARE(Highlighter::tokens("conf", {"general {", "    gaps_in = 5 # px", "}"}),
                  QString("wwwwwww..\n....kkkkkkk...n.cccc\n."));
+        // A color is a value, not a comment: Kitty's, then Ghostty's.
+        QCOMPARE(Highlighter::tokens("conf", {"background #1a1b26", "palette = 0=#1a1b26 # black", "#1a1b26"}),
+                 QString("...........nnnnnnn\nkkkkkkk...n.nnnnnnn.ccccccc\nccccccc"));
         QCOMPARE(Highlighter::tokens("css", {"@define-color fg #ffcead; /* c */"}),
                  QString("wwwwwwwwwwwww....nnnnnnn..ccccccc"));
         // Non-ASCII after # isn't a hex digit, and high-level Lua comments

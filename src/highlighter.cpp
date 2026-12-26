@@ -27,6 +27,7 @@ struct Spec {
     bool variables = false;         // $NAME, ${NAME}
     bool atRules = false;           // @define-color (CSS)
     bool hexColors = false;         // #rrggbb as a number (CSS)
+    bool hexColorValues = false;    // the same, but only after something else on the line
     QSet<QString> keywords;
     QSet<QString> constants;
 };
@@ -50,6 +51,7 @@ const Spec &spec(const QString &language) {
         conf.keysBeforeEquals = true;
         conf.sections = true;
         conf.variables = true;
+        conf.hexColorValues = true;
         conf.constants = {"true", "false", "yes", "no", "on", "off"};
         s["conf"] = conf;
 
@@ -193,6 +195,20 @@ int scan(const Spec &s, const QString &text, int state, const Emit &emitToken) {
             continue;
         }
         const QStringView rest = line.sliced(i);
+
+        // Colors in formats where # also starts a comment, as in Kitty's
+        // "background #1a1b26". The short #rgb is left out: "#add" and "#bad"
+        // are as likely the first word of a comment.
+        if (s.hexColorValues && c == '#' && i > indent) {
+            qsizetype j = i + 1;
+            while (j < n && isHexDigit(text.at(j)))
+                ++j;
+            if ((j - i == 7 || j - i == 9) && (j == n || !isIdent(text.at(j)))) {
+                emitToken(i, j - i, Highlighter::Number);
+                i = j;
+                continue;
+            }
+        }
 
         // Comments.
         if (s.luaLongBrackets && rest.startsWith(u"--")) {
