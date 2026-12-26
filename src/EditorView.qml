@@ -1,3 +1,4 @@
+import Plain 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
@@ -181,6 +182,10 @@ Item {
         ScrollBar.vertical: ThinScrollBar { ratio: flick.visibleArea.heightRatio }
         ScrollBar.horizontal: ThinScrollBar { ratio: flick.visibleArea.widthRatio }
 
+        // On Wayland the compositor sends pixel deltas through ScrollEnd without
+        // ScrollMomentum; coast from lift velocity using Flickable's own flick.
+        TouchpadMomentum { target: flick }
+
         TextArea.flickable: TextArea {
             id: area
             textFormat: TextEdit.PlainText
@@ -188,6 +193,8 @@ Item {
             // readOnly follows doc.editable through onFileChanged above.
             persistentSelection: true
             selectByMouse: true
+            // TextArea handles the press before Flickable can stop a glide.
+            onPressed: if (flick.flicking) flick.cancelFlick()
             font.family: theme.fontFamily
             font.pixelSize: view.fontSize
             color: theme.foreground
