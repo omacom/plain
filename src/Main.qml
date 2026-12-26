@@ -28,8 +28,10 @@ ApplicationWindow {
     // opened on a folder. Not remembered, so as $EDITOR it's one file.
     property bool sidebarVisible: false
     // What to do once the unsaved-changes question is answered: "close",
-    // "open", or "openPath" for the file picked in the sidebar.
+    // "open" for the file picked in the file dialog, or "openPath" for the
+    // one picked in the sidebar.
     property string pendingAction: ""
+    property url pendingUrl
     property string pendingPath: ""
     // Set once the user agreed to lose changes, so closing doesn't ask again.
     property bool discardConfirmed: false
@@ -61,6 +63,9 @@ ApplicationWindow {
     // A save asked for while closing or opening another file goes on to do
     // that once it succeeds. Whatever happened, nothing waits on it after.
     function afterSave(saved) {
+        // A failed chooser operation must leave a question that's still open alone.
+        if (!saved && unsaved.opened)
+            return
         const action = pendingAction
         pendingAction = ""
         if (saved && action.length > 0)
@@ -90,14 +95,19 @@ ApplicationWindow {
         if (action === "close") {
             discardConfirmed = true
             win.close()
-        } else if (action === "open") {
-            picker.openFile(doc.path.length > 0 ? folderOf(doc.path) : files.root)
-        } else if (action === "openPath") {
+        } else if (action === "open" || action === "openPath") {
             discardConfirmed = false
-            doc.open(pendingPath)
+            if (action === "open")
+                doc.openUrl(pendingUrl)
+            else
+                doc.open(pendingPath)
             editor.goToLine(1)
         }
     }
+
+    // The question about unsaved changes comes once a file is picked, as in
+    // the sidebar: the text can still be typed in while the dialog is up.
+    function pickFile() { picker.openFile(doc.path.length > 0 ? folderOf(doc.path) : files.root) }
 
     function folderOf(path) { return path.substring(0, path.lastIndexOf("/")) || "/" }
 
@@ -142,7 +152,7 @@ ApplicationWindow {
 
     Shortcut { sequence: "Ctrl+S"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: win.save() }
     Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: win.saveAs() }
-    Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: win.request("open") }
+    Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: win.pickFile() }
     Shortcut { sequences: ["Ctrl+W", "Ctrl+Q"]; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: win.request("close") }
     Shortcut { sequence: "Ctrl+F"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: findBar.toggle(false) }
     // In the files, Ctrl+H shows or hides hidden files; in the text, it's
@@ -200,9 +210,10 @@ ApplicationWindow {
     Connections {
         target: picker
         function onOpenSelected(url) {
-            win.discardConfirmed = false
-            doc.openUrl(url)
-            editor.goToLine(1)
+            if (unsaved.opened)
+                return
+            win.pendingUrl = url
+            win.request("open")
         }
         function onSaveSelected(url) { win.afterSave(doc.saveAsUrl(url)) }
         function onCancelled() { win.afterSave(false) }
@@ -305,7 +316,7 @@ ApplicationWindow {
                     sidebarButton: !win.sidebarVisible
                     onSidebarRequested: win.showSidebar(true)
                     onSaveRequested: win.save()
-                    onOpenRequested: win.request("open")
+                    onOpenRequested: win.pickFile()
                     onHelpRequested: win.helpVisible = !win.helpVisible
                 }
             }

@@ -1622,6 +1622,66 @@ private slots:
         QTRY_VERIFY(plain.editorFocused());
     }
 
+    // The file dialog is a window of its own, so there can be new changes by
+    // the time a file is picked in it.
+    void openingFromTheDialogAsksAboutUnsavedChanges()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        plain.type("x");
+        emit plain.picker.openSelected(QUrl::fromLocalFile(plain.path("root/a.conf")));
+        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
+        // Enter saves.
+        plain.key(Qt::Key_Return);
+        QTRY_COMPARE(plain.doc.path(), plain.path("root/a.conf"));
+        QCOMPARE(read(plain.path("root/b.conf")), QByteArray("xb\n"));
+    }
+
+    // Cancelling the file chooser leaves a close question that was asked
+    // meanwhile, so its Discard still closes the window.
+    void discardingStillClosesAfterTheFileChooserIsCancelled()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        plain.type("x");
+        plain.key(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
+
+        emit plain.picker.cancelled();
+        plain.key(Qt::Key_D);
+        QTRY_VERIFY(!plain.window->isVisible());
+        QCOMPARE(read(plain.path("root/b.conf")), QByteArray("b\n"));
+    }
+
+    void pickingAFileDoesNotReplaceAnOpenCloseQuestion()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        plain.type("x");
+        plain.key(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
+
+        emit plain.picker.openSelected(QUrl::fromLocalFile(plain.path("root/a.conf")));
+        plain.key(Qt::Key_D);
+        QTRY_VERIFY(!plain.window->isVisible());
+        QCOMPARE(plain.doc.path(), plain.path("root/b.conf"));
+    }
+
+    void failingToSaveAsDoesNotClearAnOpenCloseQuestion()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        plain.type("x");
+        plain.key(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
+
+        emit plain.picker.saveSelected(QUrl::fromLocalFile(plain.path("missing/copy.conf")));
+        QVERIFY(plain.doc.modified());
+        plain.key(Qt::Key_D);
+        QTRY_VERIFY(!plain.window->isVisible());
+        QCOMPARE(read(plain.path("root/b.conf")), QByteArray("b\n"));
+    }
+
     // Ctrl+H: hidden files in the files, find and replace in the text.
     void ctrlHDependsOnWhereTheKeysAre()
     {
