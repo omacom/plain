@@ -690,24 +690,51 @@ bool Document::write(const QString &target, bool inPlace, const QString &display
     const QByteArray bytes = encode(m_document, m_bom, m_crlf);
     bool modeRestored = true;
     if (inPlace) {
-        struct stat before;
-        const bool known = ::stat(QFile::encodeName(target).constData(), &before) == 0;
         QFile file(target);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(bytes) != bytes.size()
-            || !file.flush()) {
+        if (!file.open(QIODevice::ReadWrite | QIODevice::Unbuffered)) {
             setProblem(Problem::SaveFailed, file.errorString());
             return false;
         }
-        if (::fsync(file.handle()) != 0) {
+        struct stat before;
+        if (::fstat(file.handle(), &before) != 0 || !S_ISREG(before.st_mode)) {
+            setProblem(Problem::SaveFailed, tr("%1 isn't a file Text Editor can open.").arg(display));
+            return false;
+        }
+
+        // Save As can replace a much larger file. Only the prefix we're about to
+        // overwrite needs a copy if we sync the write before cutting off the tail.
+        const qint64 overlap = qMin<qint64>(bytes.size(), before.st_size);
+        const QByteArray old = file.read(overlap);
+        if (old.size() != overlap || !file.seek(0)) {
+            setProblem(Problem::SaveFailed, file.errorString());
+            return false;
+        }
+
+        const bool shrink = bytes.size() < before.st_size;
+        const qint64 written = file.write(bytes);
+        const int syncError = written == bytes.size() && ::fsync(file.handle()) != 0 ? errno : 0;
+        const bool saved = written == bytes.size() && !syncError && (!shrink || file.resize(bytes.size()));
+        if (!saved) {
+            setProblem(Problem::SaveFailed, syncError ? QString::fromLocal8Bit(::strerror(syncError)) : file.errorString());
+            if (written <= 0)
+                return false;
+            const qint64 restore = qMin(written, overlap);
+            const bool restored = file.seek(0) && file.write(old.constData(), restore) == restore;
+            if (written > before.st_size && !file.resize(before.st_size))
+                return false;
+            if (!restored || ::fsync(file.handle()) != 0)
+                return false;
+        } else if (shrink && ::fsync(file.handle()) != 0) {
             setProblem(Problem::SaveFailed, QString::fromLocal8Bit(::strerror(errno)));
             return false;
         }
-        // The kernel clears setuid and setgid when a non-root user writes a
-        // file; put them back only when the mode actually changed, so saving
-        // another user's ordinary file doesn't fail fchmod() with EPERM.
+
+        // The kernel can clear setuid and setgid on both the save and the undo.
         struct stat after;
-        if (known && (::fstat(file.handle(), &after) != 0 || (after.st_mode & 07777) != (before.st_mode & 07777)))
+        if (::fstat(file.handle(), &after) != 0 || (after.st_mode & 07777) != (before.st_mode & 07777))
             modeRestored = ::fchmod(file.handle(), before.st_mode & 07777) == 0;
+        if (!saved)
+            return false;
     } else {
         QSaveFile file(target);
         file.setDirectWriteFallback(false);
