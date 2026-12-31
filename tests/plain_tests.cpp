@@ -32,6 +32,7 @@
 #include <QTextLayout>
 #include <QTextDocument>
 #include <QtTest>
+#include <sys/xattr.h>
 
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -759,6 +760,50 @@ private slots:
         QCOMPARE(doc.problem(), QString("NeedsInPlace"));
         QVERIFY(doc.overwriteInPlace());
         QCOMPARE(mode(path), 02755);
+    }
+
+    void ignoresNtfs3StatMirrorXattrsButGuardsOtherXattrsAndStreams()
+    {
+        const QByteArray lxOnly("$LXUID\0$LXGID\0$LXMOD\0$LXDEV\0", 28);
+        QVERIFY(!Document::hasPreservedXattrs(lxOnly, true));
+        QVERIFY(Document::hasPreservedXattrs(lxOnly, false));
+        QVERIFY(!Document::hasPreservedXattrs(QByteArray(), true));
+        QVERIFY(!Document::hasPreservedXattrs(QByteArray(), false));
+
+        const QByteArray lxPlusUser("$LXUID\0$LXGID\0$LXMOD\0user.note\0", 31);
+        QVERIFY(Document::hasPreservedXattrs(lxPlusUser, true));
+        QVERIFY(Document::hasPreservedXattrs(lxPlusUser, false));
+
+        const QByteArray lxPlusAcl("$LXUID\0system.posix_acl_access\0", 31);
+        QVERIFY(Document::hasPreservedXattrs(lxPlusAcl, true));
+
+        QVERIFY(!Document::hasNamedNtfsStreams(QByteArray()));
+        QVERIFY(!Document::hasNamedNtfsStreams(QByteArray("\n  \r\n")));
+        QVERIFY(Document::hasNamedNtfsStreams(QByteArray("Zone.Identifier\n")));
+        QVERIFY(Document::hasNamedNtfsStreams(QByteArray("Zone.Identifier\ncom.example.meta\n")));
+
+        // Real user xattr on a regular file still requires in-place overwrite
+        // and survives when the user confirms overwriteInPlace().
+        QTemporaryDir dir(QDir::homePath() + "/.plain-xattr-test-XXXXXX");
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("tagged.txt");
+        write(path, "hello\n");
+        const QByteArray rawPath = QFile::encodeName(path);
+        const char value[] = "keep";
+        if (::setxattr(rawPath.constData(), "user.plain_test", value, sizeof(value) - 1, 0) == 0) {
+            QTextDocument text;
+            Document doc;
+            doc.attachDocument(&text);
+            QVERIFY(doc.open(path));
+            append(&text, "world\n");
+            QVERIFY(!doc.save());
+            QCOMPARE(doc.problem(), QString("NeedsInPlace"));
+            QVERIFY(doc.overwriteInPlace());
+            char got[16] = {};
+            const ssize_t n = ::getxattr(rawPath.constData(), "user.plain_test", got, sizeof(got));
+            QCOMPARE(n, ssize_t(sizeof(value) - 1));
+            QCOMPARE(QByteArray(got, static_cast<qsizetype>(n)), QByteArray("keep"));
+        }
     }
 
     void unlocksWhenTheFileBecomesWritable()

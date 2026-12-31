@@ -118,6 +118,13 @@ public:
     static constexpr qint64 LargeFileBytes = 1024 * 1024;
     static constexpr int LongLineChars = 20000;
     static bool tooLarge(qint64 size, const QString &text);
+    // Whether NUL-separated listxattr(2) names contain any attribute that
+    // atomic rename would drop (on ntfs3, $LXUID/$LXGID/$LXMOD/$LXDEV mirror
+    // st_uid/st_gid/st_mode and are recreated automatically on the new file).
+    static bool hasPreservedXattrs(const QByteArray &nulSeparatedNames, bool onNtfs3);
+    // Whether output from ntfs3's "<path>:query_streams" pseudo-stream reports
+    // any named NTFS alternate data stream.
+    static bool hasNamedNtfsStreams(const QByteArray &queryStreamsOutput);
 
 signals:
     void fileChanged();
