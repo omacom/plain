@@ -8,6 +8,8 @@
 #include <QTextDocument>
 #include <QTimer>
 
+#include <sys/stat.h>
+
 #include "highlighter.h"
 #include "theme.h"
 
@@ -120,6 +122,11 @@ public:
     static constexpr qint64 LargeFileBytes = 1024 * 1024;
     static constexpr int LongLineChars = 20000;
     static bool tooLarge(qint64 size, const QString &text);
+    // Whether NUL-separated listxattr(2) names contain any attribute that
+    // atomic rename would drop (on ntfs3, $LXUID/$LXGID/$LXMOD/$LXDEV mirror
+    // st_uid/st_gid/st_mode and are recreated automatically on the new file).
+    static bool hasPreservedXattrs(const QByteArray &nulSeparatedNames, bool onNtfs3);
+    static bool ntfsStreamsEmpty(const QByteArray &queryPath, const struct stat &target);
 
 signals:
     void fileChanged();

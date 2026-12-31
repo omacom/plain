@@ -24,6 +24,7 @@
 #include <grp.h>
 #include <pwd.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
@@ -643,6 +644,48 @@ bool Document::saveAsUrl(const QUrl &url) {
     return true;
 }
 
+bool Document::hasPreservedXattrs(const QByteArray &nulSeparatedNames, bool onNtfs3) {
+    for (const QByteArray &name : nulSeparatedNames.split('\0')) {
+        if (name.isEmpty())
+            continue;
+        if (onNtfs3 && (name == "$LXUID" || name == "$LXGID" || name == "$LXMOD" || name == "$LXDEV"))
+            continue;
+        return true;
+    }
+    return false;
+}
+
+bool Document::ntfsStreamsEmpty(const QByteArray &queryPath, const struct stat &target) {
+    const int fd = ::open(queryPath.constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0)
+        return false;
+    // Without ads this could be an unrelated file whose name ends in :query_streams.
+    struct stat query;
+    char byte;
+    const bool empty = ::fstat(fd, &query) == 0 && query.st_dev == target.st_dev
+        && query.st_ino == target.st_ino && ::read(fd, &byte, 1) == 0;
+    ::close(fd);
+    return empty;
+}
+
+static bool hasUncopiedXattrsOrStreams(const QByteArray &path, const struct stat &target) {
+    constexpr unsigned long Ntfs3SuperMagic = 0x7366746eUL;
+    struct statfs fs;
+    if (::statfs(path.constData(), &fs) != 0)
+        return true;
+    const bool onNtfs3 = static_cast<unsigned long>(fs.f_type) == Ntfs3SuperMagic;
+    const ssize_t size = ::listxattr(path.constData(), nullptr, 0);
+    if (size < 0)
+        return onNtfs3 || errno != ENOTSUP;
+    if (size > 0) {
+        QByteArray names(size, Qt::Uninitialized);
+        if (::listxattr(path.constData(), names.data(), size) != size
+            || Document::hasPreservedXattrs(names, onNtfs3))
+            return true;
+    }
+    return onNtfs3 && !Document::ntfsStreamsEmpty(path + ":query_streams", target);
+}
+
 // Why replacing the file by rename would lose something, or empty when it's
 // safe. The rename makes a new inode owned by the user, in the user's group
 // (or the folder's, when the folder is setgid), with ordinary permission bits,
@@ -664,7 +707,7 @@ QString Document::unsafeForRename(const QString &target) const {
         return tr("it belongs to the %1 group").arg(groupName(st.st_gid));
     if (st.st_mode & (S_ISUID | S_ISGID | S_ISVTX))
         return tr("it has special permission bits");
-    if (::listxattr(path.constData(), nullptr, 0) > 0)
+    if (hasUncopiedXattrsOrStreams(path, st))
         return tr("it has extended attributes or ACLs");
     return {};
 }
