@@ -37,7 +37,7 @@ Rectangle {
         replacing = replace
         replaced = ""
         const area = editor.area
-        if (area.selectionStart !== area.selectionEnd && area.selectedText.indexOf("\u2029") < 0)
+        if (area.selectionStart !== area.selectionEnd && area.selectedText.indexOf("\n") < 0)
             findField.text = area.selectedText
         const wasVisible = visible
         visible = true
