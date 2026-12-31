@@ -8,6 +8,8 @@
 #include <QTextDocument>
 #include <QTimer>
 
+#include <sys/stat.h>
+
 #include "highlighter.h"
 #include "theme.h"
 
@@ -122,9 +124,7 @@ public:
     // atomic rename would drop (on ntfs3, $LXUID/$LXGID/$LXMOD/$LXDEV mirror
     // st_uid/st_gid/st_mode and are recreated automatically on the new file).
     static bool hasPreservedXattrs(const QByteArray &nulSeparatedNames, bool onNtfs3);
-    // Whether output from ntfs3's "<path>:query_streams" pseudo-stream reports
-    // any named NTFS alternate data stream.
-    static bool hasNamedNtfsStreams(const QByteArray &queryStreamsOutput);
+    static bool ntfsStreamsEmpty(const QByteArray &queryPath, const struct stat &target);
 
 signals:
     void fileChanged();

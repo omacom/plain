@@ -640,78 +640,45 @@ bool Document::saveAsUrl(const QUrl &url) {
 }
 
 bool Document::hasPreservedXattrs(const QByteArray &nulSeparatedNames, bool onNtfs3) {
-    qsizetype pos = 0;
-    const qsizetype size = nulSeparatedNames.size();
-    while (pos < size) {
-        const qsizetype end = nulSeparatedNames.indexOf('\0', pos);
-        const qsizetype len = (end < 0 ? size : end) - pos;
-        if (len > 0) {
-            const QByteArrayView name(nulSeparatedNames.constData() + pos, len);
-            const bool isNtfs3LinuxStat = onNtfs3
-                && (name == "$LXUID" || name == "$LXGID" || name == "$LXMOD" || name == "$LXDEV");
-            if (!isNtfs3LinuxStat)
-                return true;
-        }
-        if (end < 0)
-            break;
-        pos = end + 1;
+    for (const QByteArray &name : nulSeparatedNames.split('\0')) {
+        if (name.isEmpty())
+            continue;
+        if (onNtfs3 && (name == "$LXUID" || name == "$LXGID" || name == "$LXMOD" || name == "$LXDEV"))
+            continue;
+        return true;
     }
     return false;
 }
 
-bool Document::hasNamedNtfsStreams(const QByteArray &queryStreamsOutput) {
-    qsizetype pos = 0;
-    const qsizetype size = queryStreamsOutput.size();
-    while (pos < size) {
-        const qsizetype end = queryStreamsOutput.indexOf('\n', pos);
-        const qsizetype len = (end < 0 ? size : end) - pos;
-        if (QByteArrayView(queryStreamsOutput.constData() + pos, len).trimmed().size() > 0)
-            return true;
-        if (end < 0)
-            break;
-        pos = end + 1;
-    }
-    return false;
+bool Document::ntfsStreamsEmpty(const QByteArray &queryPath, const struct stat &target) {
+    const int fd = ::open(queryPath.constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0)
+        return false;
+    // Without ads this could be an unrelated file whose name ends in :query_streams.
+    struct stat query;
+    char byte;
+    const bool empty = ::fstat(fd, &query) == 0 && query.st_dev == target.st_dev
+        && query.st_ino == target.st_ino && ::read(fd, &byte, 1) == 0;
+    ::close(fd);
+    return empty;
 }
 
-static bool hasUncopiedXattrsOrStreams(const QByteArray &path) {
+static bool hasUncopiedXattrsOrStreams(const QByteArray &path, const struct stat &target) {
     constexpr unsigned long Ntfs3SuperMagic = 0x7366746eUL;
     struct statfs fs;
-    const bool onNtfs3 = ::statfs(path.constData(), &fs) == 0
-        && static_cast<unsigned long>(fs.f_type) == Ntfs3SuperMagic;
-
-    for (int attempt = 0; attempt < 3; ++attempt) {
-        const ssize_t needed = ::listxattr(path.constData(), nullptr, 0);
-        if (needed <= 0)
-            break;
-        QByteArray buf(static_cast<qsizetype>(needed), Qt::Uninitialized);
-        const ssize_t got = ::listxattr(path.constData(), buf.data(), static_cast<size_t>(buf.size()));
-        if (got < 0) {
-            if (errno == ERANGE)
-                continue;
-            // Cannot read the attribute list safely; fall back to warning.
+    if (::statfs(path.constData(), &fs) != 0)
+        return true;
+    const bool onNtfs3 = static_cast<unsigned long>(fs.f_type) == Ntfs3SuperMagic;
+    const ssize_t size = ::listxattr(path.constData(), nullptr, 0);
+    if (size < 0)
+        return onNtfs3 || errno != ENOTSUP;
+    if (size > 0) {
+        QByteArray names(size, Qt::Uninitialized);
+        if (::listxattr(path.constData(), names.data(), size) != size
+            || Document::hasPreservedXattrs(names, onNtfs3))
             return true;
-        }
-        buf.truncate(static_cast<qsizetype>(got));
-        if (Document::hasPreservedXattrs(buf, onNtfs3))
-            return true;
-        break;
     }
-
-    if (onNtfs3) {
-        // On ntfs3 mounted with -o ads, "<path>:query_streams" lists named
-        // NTFS alternate data streams (one per line) that atomic rename drops.
-        const QByteArray queryPath = path + ":query_streams";
-        const int fd = ::open(queryPath.constData(), O_RDONLY | O_CLOEXEC);
-        if (fd >= 0) {
-            char buf[4096];
-            const ssize_t n = ::read(fd, buf, sizeof(buf));
-            ::close(fd);
-            if (n > 0 && Document::hasNamedNtfsStreams(QByteArray::fromRawData(buf, static_cast<qsizetype>(n))))
-                return true;
-        }
-    }
-    return false;
+    return onNtfs3 && !Document::ntfsStreamsEmpty(path + ":query_streams", target);
 }
 
 // Why replacing the file by rename would lose something, or empty when it's
@@ -735,7 +702,7 @@ QString Document::unsafeForRename(const QString &target) const {
         return tr("it belongs to the %1 group").arg(groupName(st.st_gid));
     if (st.st_mode & (S_ISUID | S_ISGID | S_ISVTX))
         return tr("it has special permission bits");
-    if (hasUncopiedXattrsOrStreams(path))
+    if (hasUncopiedXattrsOrStreams(path, st))
         return tr("it has extended attributes or ACLs");
     return {};
 }
