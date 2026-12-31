@@ -139,6 +139,7 @@ private:
     void acknowledgeDisk();
     QString currentTarget() const;
     QString unsafeForRename(const QString &target) const;
+    bool hasForeignXattrs(const QByteArray &path) const;
     void setProblem(Problem problem, const QString &detail = {});
     void watch();
     void diskChanged();
