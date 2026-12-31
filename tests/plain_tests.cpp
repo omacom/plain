@@ -2146,6 +2146,34 @@ private slots:
         QCOMPARE(plain.sidebar()->property("currentPath").toString(), plain.path("root/sub"));
     }
 
+    // In a phone-sized window the shortcuts keep their descriptions and every
+    // answer to the unsaved question stays inside the panel; wider, both keep
+    // their rows.
+    void narrowWindowsStackTheHelpAndTheUnsavedChoices()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        plain.type("x");
+        for (const bool narrow : {true, false}) {
+            plain.window->setMinimumWidth(320);
+            plain.window->resize(narrow ? 336 : 980, 670);
+            plain.key(Qt::Key_F1);
+            QTRY_COMPARE(plain.item("helpGrid")->property("columns").toInt(), narrow ? 1 : 2);
+            plain.key(Qt::Key_F1);
+            plain.key(Qt::Key_W, Qt::ControlModifier);
+            QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
+            auto *choices = qobject_cast<QQuickItem *>(plain.item("choices"));
+            QTRY_COMPARE(choices->property("columns").toInt(), narrow ? 1 : 3);
+            QCOMPARE(choices->childItems().size(), 3);
+            for (QQuickItem *button : choices->childItems())
+                QTRY_VERIFY2(button->x() + button->width() <= choices->width() + 1, qPrintable(button->property("text").toString()));
+            QTRY_VERIFY2(choices->width() <= plain.item("unsaved")->property("availableWidth").toReal() + 1,
+                qPrintable(QString("%1 of %2").arg(choices->width()).arg(plain.item("unsaved")->property("availableWidth").toReal())));
+            plain.key(Qt::Key_Escape);
+            QTRY_VERIFY(!plain.item("unsaved")->property("opened").toBool());
+        }
+    }
+
     // The shortcuts take the keys while they show: typing changes nothing.
     void theShortcutsTakeTheKeys()
     {

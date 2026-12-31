@@ -649,12 +649,22 @@ ApplicationWindow {
                 color: theme.foreground
                 wrapMode: Text.Wrap
             }
-            RowLayout {
+            // In a row, or stacked where the window is too narrow for that.
+            GridLayout {
+                id: choices
+                objectName: "choices"
+                readonly property bool stacked: cancelButton.implicitWidth + discardButton.implicitWidth
+                    + saveButton.implicitWidth + columnSpacing * 2 > unsaved.availableWidth
                 Layout.alignment: Qt.AlignRight
+                Layout.fillWidth: stacked
                 Layout.topMargin: 14
-                spacing: 8
+                columns: stacked ? 1 : 3
+                columnSpacing: 8
+                // The buttons bring their own room above and below.
+                rowSpacing: 0
                 DialogButton {
                     id: cancelButton
+                    Layout.fillWidth: choices.stacked
                     text: qsTr("Cancel")
                     formattedText: qsTr("<u>C</u>ancel")
                     KeyNavigation.tab: discardButton
@@ -662,6 +672,7 @@ ApplicationWindow {
                 }
                 DialogButton {
                     id: discardButton
+                    Layout.fillWidth: choices.stacked
                     text: qsTr("Discard")
                     formattedText: qsTr("<u>D</u>iscard")
                     KeyNavigation.tab: saveButton
@@ -669,6 +680,7 @@ ApplicationWindow {
                 }
                 DialogButton {
                     id: saveButton
+                    Layout.fillWidth: choices.stacked
                     primary: true
                     text: qsTr("Save")
                     formattedText: qsTr("<u>S</u>ave")

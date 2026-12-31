@@ -77,17 +77,23 @@ Rectangle {
 
             GridLayout {
                 id: grid
+                objectName: "helpGrid"
                 width: list.width
-                columns: 2
-                rowSpacing: 10
+                // Each shortcut over what it does where there's no room beside it.
+                readonly property bool stacked: width < theme.textSize * 32
+                columns: stacked ? 1 : 2
+                rowSpacing: stacked ? 2 : 10
                 columnSpacing: 28
                 Repeater {
                     model: overlay.shortcuts
                     delegate: Label {
                         required property var modelData
                         required property int index
-                        Layout.row: index
+                        Layout.row: grid.stacked ? index * 2 : index
                         Layout.column: 0
+                        Layout.topMargin: grid.stacked && index > 0 ? 8 : 0
+                        Layout.fillWidth: grid.stacked
+                        wrapMode: grid.stacked ? Text.Wrap : Text.NoWrap
                         text: modelData[0]
                         color: theme.accent
                     }
@@ -97,8 +103,8 @@ Rectangle {
                     delegate: Label {
                         required property var modelData
                         required property int index
-                        Layout.row: index
-                        Layout.column: 1
+                        Layout.row: grid.stacked ? index * 2 + 1 : index
+                        Layout.column: grid.stacked ? 0 : 1
                         Layout.fillWidth: true
                         // Wrapped, rather than run past the panel's edge.
                         wrapMode: Text.Wrap
