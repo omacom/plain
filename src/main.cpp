@@ -23,6 +23,7 @@
 #include "portalfilepicker.h"
 #include "terminal.h"
 #include "theme.h"
+#include "touchpadmomentum.h"
 #include "translator.h"
 #include "tui.h"
 
@@ -151,6 +152,7 @@ int main(int argc, char *argv[]) {
     font.setStyleHint(QFont::Monospace);
     app.setFont(font);
     QQuickStyle::setStyle("Material");
+    qmlRegisterType<TouchpadMomentum>("Plain", 1, 0, "TouchpadMomentum");
     PortalFilePicker picker;
     Launcher launcher;
 
