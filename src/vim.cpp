@@ -1435,6 +1435,7 @@ void Vim::halfPage(int direction, double share) {
 // Typing.
 
 void Vim::insert(int position, int count) {
+    separate();
     m_mode = Mode::Insert;
     m_session = {m_session.steps, m_session.cursor, position, position, count};
     go(position);
@@ -1478,8 +1479,25 @@ void Vim::leaveInsert() {
         const QString once = (m_session.opened ? "\n" + between(startOf(m_session.from), m_session.from) : QString()) + typed;
         position = write(m_session.to, m_session.to, once.repeated(within(m_session.count - 1, once.size())));
     }
+    separate();
     group(m_session.steps, m_session.cursor);
     go(position > startOf(position) ? previous(position) : position);
+}
+
+// Qt makes what's typed next a part of what was typed or put right before it,
+// and undoes them together. It goes by where its own store of text ends, so a
+// character that's put in and taken out again keeps them apart.
+void Vim::separate() {
+    // A repeated insert is one step already, after a save Qt starts a new one
+    // by itself, and what can still be redone has to stay.
+    if (m_repeating || !text()->isModified() || text()->isRedoAvailable())
+        return;
+    const bool was = std::exchange(m_busy, true);
+    const int last = text()->characterCount() - 1;
+    write(last, last, " ");
+    text()->undo();
+    text()->clearUndoRedoStacks(QTextDocument::RedoStack);
+    m_busy = was;
 }
 
 void Vim::group(int steps, int cursor) {

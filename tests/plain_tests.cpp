@@ -2988,6 +2988,30 @@ private slots:
         // And what a period types is what was typed.
         plain.type("uA!<Esc>o.<Esc>k.");
         QCOMPARE(plain.text.toPlainText(), "one!\n.\n.\n");
+
+        // What's typed where that left off is undone by itself, with Ctrl+Z
+        // too, and keeping them apart leaves nothing to redo.
+        VimText more("one\n");
+        more.type("A two<Esc>a three<Esc>");
+        QVERIFY(!more.text.isRedoAvailable());
+        more.text.undo();
+        QCOMPARE(more.text.toPlainText(), "one two\n");
+        // Nor does it change a file that was saved while typing.
+        more.type("a four");
+        more.text.setModified(false);
+        QSignalSpy modified(&more.text, &QTextDocument::modificationChanged);
+        more.type("<Esc>");
+        QVERIFY(modified.isEmpty());
+        more.type("a five<Esc>u");
+        QCOMPARE(more.text.toPlainText(), "one two four\n");
+        QVERIFY(!more.text.isModified());
+        // What was undone while typing can still be redone after Escape.
+        VimText undone("one\n");
+        undone.type("A two<CR>three");
+        undone.text.undo(&undone.cursor);
+        undone.vim.moved(undone.cursor.position(), undone.cursor.position());
+        undone.type("<Esc><C-r>");
+        QCOMPARE(undone.text.toPlainText(), "one two\nthree\n");
     }
 
     // One can take several to write, and half of one would damage the file.
@@ -3146,6 +3170,17 @@ private slots:
         QVERIFY(!block->property("visible").toBool());
         QCOMPARE(text(), "one four = 3\n");
         plain.key(Qt::Key_Escape);
+        QCOMPARE(at(), 7);
+        plain.type("u");
+        QCOMPARE(text(), "one wo\nthree = 3\n");
+        // Going on typing where that ended is undone by itself.
+        plain.type("Ard");
+        plain.key(Qt::Key_Escape);
+        plain.type("a or two");
+        plain.key(Qt::Key_Escape);
+        QCOMPARE(text(), "one word or two\nthree = 3\n");
+        plain.type("u");
+        QCOMPARE(text(), "one word\nthree = 3\n");
         QCOMPARE(at(), 7);
         plain.type("u");
         QCOMPARE(text(), "one wo\nthree = 3\n");

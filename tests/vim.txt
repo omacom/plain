@@ -366,6 +366,26 @@ ciwnew<Esc>u
 one t|wo three
 one t|wo three
 
+ofirst<Esc>asecond<Esc>u
+|one two
+one two\nfirs|t
+
+A,<Esc>a x<Esc>a y<Esc>uu
+on|e
+one|,
+
+rxAab<Esc>u
+on|e
+on|x
+
+Aa<Esc>.Ab<Esc>u
+on|e
+onea|a
+
+ylpAab<Esc>Acd<Esc>u
+on|e
+oneea|b
+
 dwdwu
 |one two three
 |two three

@@ -195,6 +195,7 @@ private:
     void insert(int position, int count);
     void group(int steps, int cursor);
     void leaveInsert();
+    void separate();
     void typedInto(int from, int removed, int added);
     void select(Mode mode, int anchor, int cursor);
     void go(int position, int column = -1);
